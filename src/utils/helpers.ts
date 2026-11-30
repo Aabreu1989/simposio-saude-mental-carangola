@@ -466,9 +466,19 @@ export const mergeSpeakersWithDefaults = (
       : (!isPlaceholderInstitution(incoming?.institution)
           ? incoming!.institution
           : (!isPlaceholderInstitution(current?.institution) ? current!.institution : official.institution));
-    const sessionGroup = incoming?.sessionGroup || current?.sessionGroup || official.sessionGroup;
-    const sessionLabel = incoming?.sessionLabel || current?.sessionLabel || official.sessionLabel;
-    const sessionTime = incoming?.sessionTime || current?.sessionTime || official.sessionTime;
+    const isLegacyThaizMesa2 = official.id === 'spk-thaiz-muniz' && (
+      incoming?.sessionGroup === 'mesa-2' ||
+      (!incoming?.sessionGroup && current?.sessionGroup === 'mesa-2')
+    );
+    const sessionGroup = isLegacyThaizMesa2
+      ? official.sessionGroup
+      : (incoming?.sessionGroup || current?.sessionGroup || official.sessionGroup);
+    const sessionLabel = isLegacyThaizMesa2
+      ? official.sessionLabel
+      : (incoming?.sessionLabel || current?.sessionLabel || official.sessionLabel);
+    const sessionTime = isLegacyThaizMesa2
+      ? official.sessionTime
+      : (incoming?.sessionTime || current?.sessionTime || official.sessionTime);
 
     return {
       ...official,

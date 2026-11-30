@@ -190,7 +190,7 @@ export const INITIAL_SCHEDULE: ScheduleSession[] = [
     title: 'A arte que nos conecta',
     type: 'abertura',
     location: 'Auditório UEMG Carangola',
-    description: 'Apresentação cultural.\nMúsica com afeto: a arte como expressão, encontro e cuidado.'
+    description: 'Apresentação do grupo de música e vivências do CAPS Livremente'
   },
   {
     id: 'sch-5',
@@ -282,11 +282,6 @@ export const INITIAL_SCHEDULE: ScheduleSession[] = [
         institution: 'UFJF · CAPS I Carangola'
       },
       {
-        name: 'Thaiz Borges Muniz',
-        role: 'Médica pós-graduada em Psiquiatria',
-        institution: 'CAPS I de Espera Feliz'
-      },
-      {
         name: 'Juliana',
         role: 'Debatedora',
         institution: 'GRS'
@@ -317,6 +312,11 @@ export const INITIAL_SCHEDULE: ScheduleSession[] = [
         name: 'Ricardo Moebus',
         role: 'Médico Psiquiatra · Professor e Pesquisador',
         institution: 'Escola de Medicina UFOP · CAPS Infância e Juventude Ouro Preto'
+      },
+      {
+        name: 'Thaiz Borges Muniz',
+        role: 'Médica pós-graduada em Psiquiatria · Palestrante e Debatedora',
+        institution: 'CAPS I de Espera Feliz'
       }
     ],
     description: 'Tema:  A judiciarização da saúde mental e o cuidado em liberdade'
@@ -905,19 +905,6 @@ export const SPEAKERS_PROFILES: SpeakerProfile[] = [
     socials: {}
   },
   {
-    id: 'spk-thaiz-muniz',
-    name: 'Thaiz Borges Muniz',
-    role: 'Médica pós-graduada em Psiquiatria',
-    institution: 'CAPS I de Espera Feliz',
-    sessionGroup: 'mesa-2',
-    sessionLabel: 'Mesa 2 · Hospital Geral e Urgência',
-    sessionTime: '13:30 – 14:30',
-    photoUrl: 'https://lh3.googleusercontent.com/d/1qkNyD_b9Iry8NAkEijMPnh0m-9DrK07m',
-    photoPosition: 'center 18%',
-    bio: 'Médica pós-graduada em Psiquiatria, atua no CAPS I de Espera Feliz e tem experiência em CAPS AD III, assistência horizontal em leitos psiquiátricos e pronto atendimento psiquiátrico.\n\n“Acredito na horizontalidade do cuidado e em uma psiquiatria que reconhece que, antes do diagnóstico, existe uma pessoa e, depois dele, também.”',
-    socials: {}
-  },
-  {
     id: 'spk-juliana-grs',
     name: 'Juliana',
     role: 'Debatedora',
@@ -968,6 +955,19 @@ export const SPEAKERS_PROFILES: SpeakerProfile[] = [
     photoUrl: 'https://lh3.googleusercontent.com/d/1xllBR5PaSr5y39gBITmcxU-tvRVTAv5U',
     photoPosition: 'center 18%',
     bio: 'Médico psiquiatra, professor e pesquisador brasileiro.\n\nFormação Acadêmica:\n• Medicina: Universidade Federal de Minas Gerais (UFMG), formado em 1994.\n• Especialização: Psiquiatria e Psiquiatria da Infância e Adolescência pela Fundação Hospitalar do Estado de Minas Gerais (FHEMIG).\n• Mestrado e Doutorado: Medicina pela Universidade Federal do Rio de Janeiro (UFRJ).\n• Pós-doutorado: Racionalidades da Saúde pela Universidade Federal Fluminense (UFF).\n\nAtuação Profissional:\n• Docência: Professor associado do Departamento de Medicina de Família, Saúde Mental e Coletiva da Escola de Medicina da Universidade Federal de Ouro Preto (UFOP).\n• Saúde Pública: Atua como psiquiatra no CAPS Infância e Juventude em Ouro Preto, além de desenvolver pesquisas em áreas como saúde coletiva, dependências químicas.',
+    socials: {}
+  },
+  {
+    id: 'spk-thaiz-muniz',
+    name: 'Thaiz Borges Muniz',
+    role: 'Médica pós-graduada em Psiquiatria · Palestrante e Debatedora',
+    institution: 'CAPS I de Espera Feliz',
+    sessionGroup: 'mesa-3',
+    sessionLabel: 'Mesa 3 · Judicialização e Direitos',
+    sessionTime: '14:30 – 15:30',
+    photoUrl: 'https://lh3.googleusercontent.com/d/1qkNyD_b9Iry8NAkEijMPnh0m-9DrK07m',
+    photoPosition: 'center 18%',
+    bio: 'Médica pós-graduada em Psiquiatria, atua no CAPS I de Espera Feliz e tem experiência em CAPS AD III, assistência horizontal em leitos psiquiátricos e pronto atendimento psiquiátrico.\n\n“Acredito na horizontalidade do cuidado e em uma psiquiatria que reconhece que, antes do diagnóstico, existe uma pessoa e, depois dele, também.”',
     socials: {}
   },
   {

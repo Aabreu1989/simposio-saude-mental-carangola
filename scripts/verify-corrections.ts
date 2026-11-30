@@ -3020,13 +3020,19 @@ async function runTests() {
       SPEAKERS_PROFILES.some((p) => p.id === id && p.sessionGroup === 'abertura')
     );
     const thaizProfile = SPEAKERS_PROFILES.find((p) => p.id === 'spk-thaiz-muniz');
+    const thaizMergedFromLegacy = mergeSpeakersWithDefaults(
+      [{ id: 'spk-thaiz-muniz', name: 'Thaiz Borges Muniz', role: 'Médica pós-graduada em Psiquiatria', institution: 'CAPS I de Espera Feliz', sessionGroup: 'mesa-2', sessionLabel: 'Mesa 2 · Hospital Geral e Urgência', sessionTime: '13:30 – 14:30', bio: '', socials: {} }],
+      []
+    ).find((p) => p.id === 'spk-thaiz-muniz');
     const thaizValid =
       Boolean(thaizProfile) &&
       thaizProfile?.name === 'Thaiz Borges Muniz' &&
-      thaizProfile?.sessionGroup === 'mesa-2' &&
+      thaizProfile?.sessionGroup === 'mesa-3' &&
       thaizProfile?.photoUrl === 'https://lh3.googleusercontent.com/d/1qkNyD_b9Iry8NAkEijMPnh0m-9DrK07m' &&
       thaizProfile?.bio.includes('CAPS I de Espera Feliz') &&
-      thaizProfile?.bio.includes('antes do diagnóstico, existe uma pessoa');
+      thaizProfile?.bio.includes('antes do diagnóstico, existe uma pessoa') &&
+      thaizMergedFromLegacy?.sessionGroup === 'mesa-3' &&
+      thaizMergedFromLegacy?.sessionLabel === 'Mesa 3 · Judicialização e Direitos';
     const silasProfile = SPEAKERS_PROFILES.find((p) => p.id === 'spk-silas-vieira');
     const silasMergedFromLegacy = mergeSpeakersWithDefaults(
       [{ id: 'spk-silas-vieira', name: 'Silas Vieira', role: 'Mesa de Abertura', institution: 'Abertura Oficial', sessionGroup: 'abertura', sessionLabel: 'Mesa de Abertura', sessionTime: '08:30 – 09:15', bio: '', socials: {} }],
