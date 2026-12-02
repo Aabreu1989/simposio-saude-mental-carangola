@@ -101,6 +101,7 @@ import {
 import {
   formatNotificationWhatsAppMessage,
   formatRegistrationWhatsAppMessage,
+  applyWhatsAppTemplateVariables,
   createWhatsAppChatUrl,
   createWhatsAppBroadcastUrl
 } from '../utils/whatsapp.ts';
@@ -111,6 +112,9 @@ import { RechartsVisualDashboard } from './RechartsVisualDashboard.tsx';
 import { AdminCertificateManager } from './AdminCertificateManager.tsx';
 import {
   WhatsAppComposerModal,
+  STORAGE_CUSTOM_TEMPLATE_KEY,
+  STORAGE_USE_CUSTOM_DEFAULT_KEY,
+  STORAGE_EMAIL_SUBJECT_KEY,
   type WhatsAppRecipientTarget
 } from './WhatsAppComposerModal.tsx';
 
@@ -652,6 +656,45 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
   const [copiedWhatsappList, setCopiedWhatsappList] = useState(false);
   const [copiedEmailList, setCopiedEmailList] = useState(false);
+  const [copiedBroadcastMessage, setCopiedBroadcastMessage] = useState(false);
+  const [broadcastEmailSubject, setBroadcastEmailSubject] = useState<string>(() => {
+    if (typeof localStorage === 'undefined') {
+      return `Comunicado Oficial · ${config.editionTitle || '1º Simpósio de Saúde Mental'} ${config.regionTitle || 'da Microrregião de Carangola'}`;
+    }
+    try {
+      return (
+        localStorage.getItem(STORAGE_EMAIL_SUBJECT_KEY) ||
+        `Comunicado Oficial · ${config.editionTitle || '1º Simpósio de Saúde Mental'} ${config.regionTitle || 'da Microrregião de Carangola'}`
+      );
+    } catch {
+      return `Comunicado Oficial · ${config.editionTitle || '1º Simpósio de Saúde Mental'} ${config.regionTitle || 'da Microrregião de Carangola'}`;
+    }
+  });
+  const [broadcastMessageDraft, setBroadcastMessageDraft] = useState<string>(() => {
+    if (typeof localStorage === 'undefined') return '';
+    try {
+      return localStorage.getItem(STORAGE_CUSTOM_TEMPLATE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const updateBroadcastSubject = (value: string) => {
+    setBroadcastEmailSubject(value);
+    try {
+      localStorage.setItem(STORAGE_EMAIL_SUBJECT_KEY, value);
+    } catch {
+      // ignore storage errors
+    }
+  };
+  const updateBroadcastMessage = (value: string) => {
+    setBroadcastMessageDraft(value);
+    try {
+      localStorage.setItem(STORAGE_CUSTOM_TEMPLATE_KEY, value);
+      localStorage.setItem(STORAGE_USE_CUSTOM_DEFAULT_KEY, value.trim() ? 'true' : 'false');
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [deletingSubscriberId, setDeletingSubscriberId] = useState<string | null>(null);
   const [subscriberActionFeedback, setSubscriberActionFeedback] = useState<{
     success: boolean;
@@ -4440,6 +4483,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 setWhatsappComposerTarget({
                                   name: reg.fullName,
                                   phone: reg.phone,
+                                  email: reg.email,
                                   code: reg.code,
                                   city: reg.city,
                                   registration: reg
@@ -4713,6 +4757,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                     setWhatsappComposerTarget({
                                       name: reg.fullName,
                                       phone: reg.phone,
+                                      email: reg.email,
                                       code: reg.code,
                                       city: reg.city,
                                       registration: reg
@@ -6419,6 +6464,77 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             setTimeout(() => setCopiedEmailList(false), 3000);
           };
 
+          const activeEmailList = Array.from(
+            new Set(
+              emailSubscribers
+                .map((s) => (s.email || '').trim())
+                .filter((e) => e.includes('@'))
+            )
+          );
+
+          const emailBccBatches: string[][] = [];
+          const BCC_BATCH_SIZE = 50;
+          for (let i = 0; i < activeEmailList.length; i += BCC_BATCH_SIZE) {
+            emailBccBatches.push(activeEmailList.slice(i, i + BCC_BATCH_SIZE));
+          }
+
+          const buildPersonalizedSubscriberMessage = (sub?: { name?: string; city?: string }) => {
+            const raw = broadcastMessageDraft.trim();
+            if (!raw) {
+              const greetingName = sub?.name?.trim() ? sub.name.trim().split(/\s+/)[0] : 'Participante';
+              return `Olá, ${greetingName}! Aqui é a equipe do ${config.editionTitle || '1º Simpósio de Saúde Mental'} ${config.regionTitle || 'da Microrregião de Carangola'} (SUS Carangola/MG).\n\n`;
+            }
+            return applyWhatsAppTemplateVariables(
+              raw,
+              {
+                name: sub?.name?.trim() || 'Participante',
+                city: sub?.city || 'Carangola'
+              },
+              config
+            );
+          };
+
+          const buildGmailComposeUrl = (params: {
+            to?: string;
+            bcc?: string;
+            subject: string;
+            body: string;
+          }) => {
+            const q = new URLSearchParams();
+            q.set('view', 'cm');
+            q.set('fs', '1');
+            if (params.to) q.set('to', params.to);
+            if (params.bcc) q.set('bcc', params.bcc);
+            q.set('su', params.subject);
+            q.set('body', params.body);
+            return `https://mail.google.com/mail/?${q.toString()}`;
+          };
+
+          const buildMailtoComposeUrl = (params: {
+            to?: string;
+            bcc?: string;
+            subject: string;
+            body: string;
+          }) => {
+            const targetTo = params.to ? encodeURIComponent(params.to) : '';
+            const parts: string[] = [];
+            if (params.bcc) parts.push(`bcc=${encodeURIComponent(params.bcc)}`);
+            parts.push(`subject=${encodeURIComponent(params.subject)}`);
+            parts.push(`body=${encodeURIComponent(params.body.slice(0, 1800))}`);
+            return `mailto:${targetTo}?${parts.join('&')}`;
+          };
+
+          const handleCopyBroadcastText = async () => {
+            const text = buildPersonalizedSubscriberMessage();
+            try {
+              await navigator.clipboard.writeText(text);
+              setCopiedBroadcastMessage(true);
+              setTimeout(() => setCopiedBroadcastMessage(false), 3000);
+            } catch {
+              // ignore clipboard errors
+            }
+          };
+
           return (
             <div className={`rounded-2xl border p-6 space-y-6 transition-colors ${theme.card}`}>
               
@@ -6543,6 +6659,209 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
 
+              {/* Central de Mensagem Única (Escreva 1 vez — vale para WhatsApp & E-mail!) */}
+              <div className="rounded-2xl border-2 border-[#0a3641]/20 bg-gradient-to-br from-emerald-50/40 via-white to-sky-50/50 p-4 sm:p-5 space-y-3.5 shadow-2xs">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 border-b border-stone-200/80 pb-3">
+                  <div>
+                    <h4 className="text-sm sm:text-base font-extrabold text-[#0a3641] flex items-center gap-2">
+                      <Send className="w-4 h-4 text-[#ea7a38] shrink-0" />
+                      <span>Escreva a Mensagem 1 Única Vez (Vale para WhatsApp e E-mail)</span>
+                    </h4>
+                    <p className="text-xs text-stone-600 mt-0.5 leading-relaxed">
+                      <strong>Você não precisa escrever um por um:</strong> digite seu comunicado abaixo uma única vez. Ele já entra pronto ao clicar em <strong>WhatsApp</strong> ou <strong>E-mail</strong> em qualquer contato da lista (trocando o nome automaticamente), ou dispare de uma só vez por <strong>E-mail em CCO</strong> ou <strong>Lista de Transmissão</strong>.
+                    </p>
+                  </div>
+
+                  {/* Quick Presets */}
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateBroadcastSubject(
+                          `Lembrete · ${config.editionTitle || '1º Simpósio de Saúde Mental'} (${config.eventDate || '08/12/2026'})`
+                        );
+                        updateBroadcastMessage(
+                          `Olá, {primeiro_nome}! 👋\n\nLembramos que o *${config.editionTitle || '1º Simpósio de Saúde Mental'} ${config.regionTitle || 'da Microrregião de Carangola'}* acontecerá no dia *${config.eventDate || '08 de Dezembro de 2026'}*, das *${config.eventHours || '07h30 às 16h30'}*, na *${config.locationName || 'UEMG Carangola'}*.\n\nAguardamos você no credenciamento!`
+                        );
+                      }}
+                      className="px-2.5 py-1 text-[11px] font-bold text-[#0a3641] bg-white hover:bg-stone-100 border border-stone-300 rounded-lg cursor-pointer"
+                    >
+                      Lembrete do Evento
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateBroadcastSubject(
+                          `Certificados Liberados · ${config.editionTitle || '1º Simpósio de Saúde Mental'}`
+                        );
+                        updateBroadcastMessage(
+                          `Olá, {primeiro_nome}! 🎓\n\nObrigado por participar do *${config.editionTitle || '1º Simpósio de Saúde Mental'} ${config.regionTitle || 'da Microrregião de Carangola'}* (SUS Carangola/MG).\n\nOs *Certificados Oficiais de ${config.certificateWorkload || 8} horas* já estão disponíveis para emissão no portal:\nhttps://simposio-saude-mental-carangola.vercel.app/#certificado\n\nBasta informar o seu número de inscrição para baixar o PDF!`
+                        );
+                      }}
+                      className="px-2.5 py-1 text-[11px] font-bold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer"
+                    >
+                      Certificados Liberados
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updateBroadcastMessage('')}
+                      className="px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer"
+                    >
+                      Limpar
+                    </button>
+                  </div>
+                </div>
+
+                {/* Subject + Body Inputs */}
+                <div className="space-y-2.5">
+                  <div>
+                    <label
+                      htmlFor="subscribers-email-subject"
+                      className="block text-[11px] font-extrabold text-[#0a3641] uppercase tracking-wider font-mono mb-1"
+                    >
+                      Assunto do E-mail
+                    </label>
+                    <input
+                      id="subscribers-email-subject"
+                      type="text"
+                      value={broadcastEmailSubject}
+                      onChange={(e) => updateBroadcastSubject(e.target.value)}
+                      placeholder="Ex: Comunicado Oficial · 1º Simpósio de Saúde Mental de Carangola"
+                      className="w-full px-3 py-2 text-xs font-semibold text-stone-900 bg-white border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0a3641]/30"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                      <label
+                        htmlFor="subscribers-broadcast-message"
+                        className="text-[11px] font-extrabold text-[#0a3641] uppercase tracking-wider font-mono"
+                      >
+                        Mensagem Única (usada no WhatsApp e no E-mail)
+                      </label>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="text-[10px] font-semibold text-stone-500 mr-0.5">Inserir:</span>
+                        {['{primeiro_nome}', '{nome}', '{municipio}'].map((token) => (
+                          <button
+                            key={token}
+                            type="button"
+                            onClick={() =>
+                              updateBroadcastMessage(
+                                `${broadcastMessageDraft}${
+                                  broadcastMessageDraft && !broadcastMessageDraft.endsWith(' ') ? ' ' : ''
+                                }${token}`
+                              )
+                            }
+                            className="px-1.5 py-0.5 text-[10px] font-mono font-bold bg-white hover:bg-stone-100 text-stone-700 rounded border border-stone-300 cursor-pointer"
+                          >
+                            +{token}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <textarea
+                      id="subscribers-broadcast-message"
+                      rows={4}
+                      value={broadcastMessageDraft}
+                      onChange={(e) => updateBroadcastMessage(e.target.value)}
+                      placeholder="Escreva aqui o comunicado uma única vez... Ex: Olá {primeiro_nome}! Informamos que o Simpósio começa às 07h30 na UEMG Carangola."
+                      className="w-full p-3 text-xs sm:text-sm text-stone-900 bg-white border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 leading-relaxed resize-y"
+                    />
+                  </div>
+                </div>
+
+                {/* Mass Dispatch Actions (Email CCO + WhatsApp Broadcast) */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {emailBccBatches.length <= 1 ? (
+                      <a
+                        href={
+                          activeEmailList.length > 0
+                            ? buildGmailComposeUrl({
+                                bcc: activeEmailList.join(','),
+                                subject: broadcastEmailSubject,
+                                body: buildPersonalizedSubscriberMessage()
+                              })
+                            : undefined
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => {
+                          if (activeEmailList.length === 0) e.preventDefault();
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-extrabold text-white rounded-xl transition-all shadow-xs ${
+                          activeEmailList.length > 0
+                            ? 'bg-blue-700 hover:bg-blue-600 cursor-pointer'
+                            : 'bg-stone-300 cursor-not-allowed'
+                        }`}
+                        title="Abre o Gmail já preenchido com todos os assinantes em Cópia Oculta (CCO), assunto e mensagem"
+                      >
+                        <Mail className="w-4 h-4" />
+                        <span>Enviar E-mail p/ Todos ({activeEmailList.length} em CCO)</span>
+                      </a>
+                    ) : (
+                      emailBccBatches.map((batch, idx) => (
+                        <a
+                          key={idx}
+                          href={buildGmailComposeUrl({
+                            bcc: batch.join(','),
+                            subject: broadcastEmailSubject,
+                            body: buildPersonalizedSubscriberMessage()
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold text-white bg-blue-700 hover:bg-blue-600 rounded-xl transition-all shadow-xs cursor-pointer"
+                          title={`Abrir Gmail em CCO com o Lote ${idx + 1} (${batch.length} e-mails)`}
+                        >
+                          <Mail className="w-3.5 h-3.5" />
+                          <span>
+                            E-mail CCO Lote {idx + 1} ({idx * BCC_BATCH_SIZE + 1}–{idx * BCC_BATCH_SIZE + batch.length})
+                          </span>
+                        </a>
+                      ))
+                    )}
+
+                    {activeEmailList.length > 0 && (
+                      <a
+                        href={buildMailtoComposeUrl({
+                          bcc: activeEmailList.slice(0, BCC_BATCH_SIZE).join(','),
+                          subject: broadcastEmailSubject,
+                          body: buildPersonalizedSubscriberMessage()
+                        })}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-[#0a3641] bg-white hover:bg-stone-100 border border-stone-300 rounded-xl transition-colors cursor-pointer"
+                        title="Abrir no aplicativo de e-mail padrão do celular ou computador (Outlook / Mail / Gmail App)"
+                      >
+                        <Mail className="w-3.5 h-3.5 text-blue-700" />
+                        <span>App de E-mail (CCO)</span>
+                      </a>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyBroadcastText}
+                    className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer shrink-0 ${
+                      copiedBroadcastMessage
+                        ? 'bg-emerald-700 text-white border-emerald-700'
+                        : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border-emerald-300'
+                    }`}
+                    title="Copia esta mensagem pronta para colar na sua Lista de Transmissão do WhatsApp"
+                  >
+                    {copiedBroadcastMessage ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Mensagem Copiada!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copiar Mensagem (Transmissão WhatsApp)</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
               {/* Search & Filter Toolbar */}
               <div className={`grid grid-cols-1 sm:grid-cols-12 gap-3 p-3.5 rounded-xl border transition-colors ${theme.subCard}`}>
                 <div className="sm:col-span-8 relative">
@@ -6629,7 +6948,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           <span className="text-[10px] font-mono text-stone-400">
                             Cadastrado em: {s.subscribedAt}
                           </span>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
                             {!isTombstone && s.receiveWhatsapp === true && cleanPhone && (
                               <button
                                 type="button"
@@ -6637,15 +6956,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                   setWhatsappComposerTarget({
                                     name: s.name || 'Participante',
                                     phone: s.phone || cleanPhone,
+                                    email: s.email,
                                     city: s.city
                                   })
                                 }
                                 className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 rounded-lg transition-colors cursor-pointer"
-                                title="Editar texto e escolher conta do WhatsApp para enviar"
+                                title="Abrir WhatsApp já preenchido com a mensagem escrita acima"
                               >
                                 <MessageCircle className="w-3.5 h-3.5" />
-                                <span>Conversar</span>
+                                <span>WhatsApp</span>
                               </button>
+                            )}
+                            {!isTombstone && s.email && s.email.includes('@') && (
+                              <a
+                                href={buildGmailComposeUrl({
+                                  to: s.email.trim(),
+                                  subject: broadcastEmailSubject,
+                                  body: buildPersonalizedSubscriberMessage(s)
+                                })}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-blue-800 bg-blue-100 hover:bg-blue-200 rounded-lg transition-colors cursor-pointer"
+                                title={`Enviar e-mail no Gmail para ${s.email} já com a mensagem escrita acima`}
+                              >
+                                <Mail className="w-3.5 h-3.5" />
+                                <span>E-mail</span>
+                              </a>
                             )}
                             <button
                               type="button"
@@ -6737,15 +7073,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       setWhatsappComposerTarget({
                                         name: s.name || 'Participante',
                                         phone: s.phone || cleanPhone,
+                                        email: s.email,
                                         city: s.city
                                       })
                                     }
                                     className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer"
-                                    title="Editar texto e escolher conta do WhatsApp para enviar"
+                                    title="Abrir WhatsApp já preenchido com a mensagem escrita acima"
                                   >
                                     <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
                                     <span>WhatsApp</span>
                                   </button>
+                                ) : null}
+                                {!isTombstone && s.email && s.email.includes('@') ? (
+                                  <a
+                                    href={buildGmailComposeUrl({
+                                      to: s.email.trim(),
+                                      subject: broadcastEmailSubject,
+                                      body: buildPersonalizedSubscriberMessage(s)
+                                    })}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors cursor-pointer"
+                                    title={`Enviar e-mail no Gmail para ${s.email} já com a mensagem escrita acima`}
+                                  >
+                                    <Mail className="w-3.5 h-3.5 text-blue-700" />
+                                    <span>E-mail</span>
+                                  </a>
                                 ) : null}
                                 <button
                                   type="button"
@@ -7386,6 +7739,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         onClose={() => setWhatsappComposerTarget(null)}
         target={whatsappComposerTarget}
         config={config}
+        defaultEmailSubject={broadcastEmailSubject}
+        onTemplateUpdated={(tpl) => setBroadcastMessageDraft(tpl)}
       />
 
       {/* Delete Attendee Confirmation Modal */}

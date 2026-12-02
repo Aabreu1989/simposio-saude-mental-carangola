@@ -17,7 +17,8 @@ import {
   Link2,
   Smartphone,
   Globe,
-  Info
+  Info,
+  Mail
 } from 'lucide-react';
 import { EventConfig, Registration } from '../types.ts';
 import {
@@ -35,6 +36,7 @@ import {
 export interface WhatsAppRecipientTarget {
   name: string;
   phone: string;
+  email?: string;
   code?: string;
   city?: string;
   registration?: Registration;
@@ -45,12 +47,15 @@ interface WhatsAppComposerModalProps {
   onClose: () => void;
   target: WhatsAppRecipientTarget | null;
   config: EventConfig;
+  defaultEmailSubject?: string;
+  onTemplateUpdated?: (template: string) => void;
 }
 
 const STORAGE_ACCOUNTS_KEY = 'simposio_wa_accounts_v1';
 const STORAGE_SELECTED_ACCOUNT_KEY = 'simposio_wa_selected_account_v1';
-const STORAGE_CUSTOM_TEMPLATE_KEY = 'simposio_wa_custom_template_v1';
-const STORAGE_USE_CUSTOM_DEFAULT_KEY = 'simposio_wa_use_custom_default_v1';
+export const STORAGE_CUSTOM_TEMPLATE_KEY = 'simposio_wa_custom_template_v1';
+export const STORAGE_USE_CUSTOM_DEFAULT_KEY = 'simposio_wa_use_custom_default_v1';
+export const STORAGE_EMAIL_SUBJECT_KEY = 'simposio_email_broadcast_subject_v1';
 
 const loadSavedAccounts = (): WhatsAppAccountOption[] => {
   if (typeof localStorage === 'undefined') return DEFAULT_WHATSAPP_ACCOUNTS;
@@ -106,7 +111,9 @@ export const WhatsAppComposerModal: React.FC<WhatsAppComposerModalProps> = ({
   isOpen,
   onClose,
   target,
-  config
+  config,
+  defaultEmailSubject,
+  onTemplateUpdated
 }) => {
   const [accounts, setAccounts] = useState<WhatsAppAccountOption[]>(loadSavedAccounts);
   const [selectedAccountId, setSelectedAccountId] = useState<'conta1' | 'conta2'>(loadSelectedAccountId);
@@ -120,12 +127,17 @@ export const WhatsAppComposerModal: React.FC<WhatsAppComposerModalProps> = ({
   const [copiedLink, setCopiedLink] = useState(false);
   const [templateSavedFeedback, setTemplateSavedFeedback] = useState(false);
 
-  // Hydrate message whenever a new recipient is opened
+  // Hydrate message whenever a new recipient is opened (re-reading latest saved template from storage)
   useEffect(() => {
     if (!isOpen || !target) return;
 
-    if (useCustomAsDefault && savedTemplate.trim()) {
-      setMessageText(applyWhatsAppTemplateVariables(savedTemplate, target, config));
+    const latestTemplate = loadSavedTemplate();
+    const latestUseDefault = loadUseCustomDefault();
+    setSavedTemplate(latestTemplate);
+    setUseCustomAsDefault(latestUseDefault);
+
+    if (latestUseDefault && latestTemplate.trim()) {
+      setMessageText(applyWhatsAppTemplateVariables(latestTemplate, target, config));
     } else if (target.registration) {
       setMessageText(formatRegistrationWhatsAppMessage(target.registration, config));
     } else {
@@ -196,13 +208,16 @@ export const WhatsAppComposerModal: React.FC<WhatsAppComposerModalProps> = ({
       generalized = generalized.split(target.code.trim()).join('{codigo}');
     }
     setSavedTemplate(generalized);
+    setUseCustomAsDefault(true);
     try {
       localStorage.setItem(STORAGE_CUSTOM_TEMPLATE_KEY, generalized);
+      localStorage.setItem(STORAGE_USE_CUSTOM_DEFAULT_KEY, 'true');
     } catch {
       // ignore storage errors
     }
+    onTemplateUpdated?.(generalized);
     setTemplateSavedFeedback(true);
-    setTimeout(() => setTemplateSavedFeedback(false), 3000);
+    setTimeout(() => setTemplateSavedFeedback(false), 3500);
   };
 
   const handleInsertPlaceholder = (token: string) => {
@@ -213,6 +228,14 @@ export const WhatsAppComposerModal: React.FC<WhatsAppComposerModalProps> = ({
   const sendUrl = createWhatsAppChatUrl(target.phone, resolvedMessage, activeAccount.channel);
   const webShareUrl = createWhatsAppChatUrl(target.phone, resolvedMessage, 'web');
   const formattedPhoneDisplay = target.phone || cleanPhoneNumber(target.phone);
+  const emailSubject =
+    (defaultEmailSubject || '').trim() ||
+    `Comunicado Oficial · ${config.editionTitle || '1º Simpósio de Saúde Mental'} ${config.regionTitle || 'da Microrregião de Carangola'}`;
+  const gmailDirectUrl = target.email
+    ? `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(
+        target.email
+      )}&su=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(resolvedMessage)}`
+    : '';
 
   const handleSendWhatsApp = () => {
     if (!resolvedMessage.trim()) return;
@@ -521,12 +544,12 @@ export const WhatsAppComposerModal: React.FC<WhatsAppComposerModalProps> = ({
                   {templateSavedFeedback ? (
                     <>
                       <Check className="w-3.5 h-3.5 text-emerald-600" />
-                      <span className="text-emerald-800">Modelo salvo!</span>
+                      <span className="text-emerald-800">Salvo p/ próximos!</span>
                     </>
                   ) : (
                     <>
                       <Bookmark className="w-3.5 h-3.5 text-[#028090]" />
-                      <span>Salvar como meu modelo</span>
+                      <span>Salvar p/ próximos envios</span>
                     </>
                   )}
                 </button>
@@ -592,7 +615,7 @@ export const WhatsAppComposerModal: React.FC<WhatsAppComposerModalProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               type="button"
               onClick={onClose}
@@ -600,6 +623,19 @@ export const WhatsAppComposerModal: React.FC<WhatsAppComposerModalProps> = ({
             >
               Cancelar
             </button>
+
+            {target.email && gmailDirectUrl && (
+              <a
+                href={gmailDirectUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-extrabold text-white bg-[#0a3641] hover:bg-[#0f4b59] active:scale-[0.99] rounded-xl shadow-sm transition-all cursor-pointer"
+                title={`Abrir Gmail com esta mesma mensagem para ${target.email}`}
+              >
+                <Mail className="w-4 h-4 text-[#ea7a38]" />
+                <span>Enviar por E-mail</span>
+              </a>
+            )}
 
             <button
               type="button"

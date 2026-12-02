@@ -5851,6 +5851,20 @@ async function runTests() {
       suite18
     );
 
+    // 18.8: Regressão — Mensagem Única (WhatsApp + E-mail CCO) e Botão de E-mail nos Assinantes
+    const waModalSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/WhatsAppComposerModal.tsx'), 'utf-8');
+    assert(
+      adminDashSrc.includes('Escreva a Mensagem 1 Única Vez') &&
+        adminDashSrc.includes('Enviar E-mail p/ Todos') &&
+        adminDashSrc.includes('Copiar Mensagem (Transmissão WhatsApp)') &&
+        adminDashSrc.includes('buildGmailComposeUrl') &&
+        waModalSrc.includes("localStorage.setItem(STORAGE_USE_CUSTOM_DEFAULT_KEY, 'true')") &&
+        waModalSrc.includes('const latestTemplate = loadSavedTemplate()') &&
+        waModalSrc.includes('Enviar por E-mail'),
+      '18.8 Mensagem Única (WhatsApp & E-mail CCO) na aba Assinantes, auto-persistência de modelo e botão E-mail por contato',
+      suite18
+    );
+
     // -----------------------------------------------------------------------
     // 18.6: Protected Files Integrity (SHA-256 bit-a-bit)
     // -----------------------------------------------------------------------
