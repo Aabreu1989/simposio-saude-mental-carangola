@@ -112,9 +112,15 @@ export interface CertificateDesignConfig {
   signature1Name: string;
   signature1Role: string;
   signature1Org: string;
+  signature1ImageUrl?: string;
   signature2Name: string;
   signature2Role: string;
   signature2Org: string;
+  signature2ImageUrl?: string;
+  signature3Name?: string;
+  signature3Role?: string;
+  signature3Org?: string;
+  signature3ImageUrl?: string;
 }
 
 export interface DownloadMaterial {

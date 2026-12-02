@@ -238,7 +238,11 @@ export const exportSpeakersPdf = async (
                   <div class="spk-top">
                     <h2 class="spk-name">${escapeHtml(spk.name)}</h2>
                     <span class="spk-session" style="color: ${accent}; font-weight: 700;">
-                      ${escapeHtml(getSessionGroupLabel(spk.sessionGroup))} · ${escapeHtml(spk.sessionTime)} · ${escapeHtml(spk.sessionLabel)}
+                      ${
+                        spk.sessionGroup !== 'abertura' && spk.sessionLabel.toLowerCase().includes('abertura')
+                          ? `${escapeHtml(spk.sessionLabel)} · ${escapeHtml(spk.sessionTime)}`
+                          : `${escapeHtml(getSessionGroupLabel(spk.sessionGroup))} · ${escapeHtml(spk.sessionTime)} · ${escapeHtml(spk.sessionLabel)}`
+                      }
                     </span>
                   </div>
                   <div class="spk-role">

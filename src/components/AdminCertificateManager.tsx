@@ -38,6 +38,13 @@ import {
   CERTIFICATE_RELEASE_LABEL
 } from '../utils/helpers.ts';
 import { CertificateSheet } from './CertificateSheet.tsx';
+import { SignaturePadField } from './SignaturePadField.tsx';
+import { sanitizeSignatureImageUrl } from '../utils/signatureProcessor.ts';
+import {
+  exportCertificateToRealPdf,
+  openCertificatePrintWindow
+} from '../utils/certificatePdfGenerator.ts';
+import type { CertificateParityReport } from '../services/firebaseDb.ts';
 
 interface AdminCertificateManagerProps {
   config: EventConfig;
@@ -46,6 +53,9 @@ interface AdminCertificateManagerProps {
   certificateDownloads: CertificateDownloadRecord[];
   onToggleCertificateIssued: (regId: string) => Promise<Registration | void> | void;
   onReleaseAllPresentCertificates: () => Promise<number> | number;
+  onLockAllCertificates?: () => Promise<number> | number;
+  onAuditCertificateParity?: () => Promise<CertificateParityReport>;
+  onReconcileCertificatePermissions?: (releaseAllPresent?: boolean) => Promise<CertificateParityReport>;
   onPreviewCertificate: (attendee: Registration) => void;
   isCloudAdminConnected?: boolean;
   onGoToAttendees?: () => void;
@@ -59,16 +69,18 @@ const DESIGN_PRESETS: Array<{
 }> = [
   {
     id: 'sus_carangola',
-    name: 'SUS Carangola Padrão',
-    description: 'Azul petróleo, laranja acolhedor e turquesa RAPS',
+    name: 'Aquarela Oficial Carangola',
+    description: 'Arte aquarela oficial, azul petróleo, laranja e turquesa RAPS',
     values: {
-      primaryColor: '#0a3641',
+      primaryColor: '#083543',
       accentColor: '#ea7a38',
-      secondaryColor: '#028090',
-      backgroundColor: '#faf8f5',
-      borderStyle: 'double',
+      secondaryColor: '#0e7b86',
+      backgroundColor: '#faf7f1',
+      borderStyle: 'minimal',
       layoutTheme: 'raps_waves',
-      fontFamily: 'sans'
+      fontFamily: 'sans',
+      showBottomWaves: true,
+      showWatermark: false
     }
   },
   {
@@ -122,6 +134,9 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
   certificateDownloads,
   onToggleCertificateIssued,
   onReleaseAllPresentCertificates,
+  onLockAllCertificates,
+  onAuditCertificateParity,
+  onReconcileCertificatePermissions,
   onPreviewCertificate,
   isCloudAdminConnected = false,
   onGoToAttendees
@@ -132,11 +147,15 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
   const [actionNotice, setActionNotice] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [busyRegId, setBusyRegId] = useState<string | null>(null);
   const [isReleasingBatch, setIsReleasingBatch] = useState(false);
+  const [parityReport, setParityReport] = useState<CertificateParityReport | null>(null);
+  const [isAuditingParity, setIsAuditingParity] = useState(false);
+  const [parityError, setParityError] = useState<string | null>(null);
 
   // Design Editor State
   const [draftDesign, setDraftDesign] = useState<CertificateDesignConfig>(() => getCertificateDesign(config));
   const [isDesignDirty, setIsDesignDirty] = useState(false);
   const [isSavingDesign, setIsSavingDesign] = useState(false);
+  const [isDownloadingTestPdf, setIsDownloadingTestPdf] = useState(false);
   const [designSaved, setDesignSaved] = useState(false);
   const [previewAttendeeId, setPreviewAttendeeId] = useState<string>(
     registrations[0]?.id || ''
@@ -147,6 +166,40 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
       setDraftDesign(getCertificateDesign(config));
     }
   }, [config, isDesignDirty]);
+
+  const runServerParityAudit = async (silent = false) => {
+    if (!isCloudAdminConnected || !onAuditCertificateParity) return;
+    setIsAuditingParity(true);
+    setParityError(null);
+    try {
+      const report = await onAuditCertificateParity();
+      setParityReport(report);
+      if (!silent) {
+        showTempNotice(
+          report.isPerfectParity
+            ? `Auditoria concluída: 100% sincronizado (${report.readyForPublicDownloadCount} presente(s) liberado(s) e ${report.absentWithBlockedCertCount} ausente(s) bloqueado(s)).`
+            : `Auditoria encontrou ${report.mismatches.length} divergência(s) entre a lista de presentes e as permissões de certificado.`,
+          report.isPerfectParity ? 'success' : 'error'
+        );
+      }
+    } catch (err: unknown) {
+      const raw = err instanceof Error ? err.message : 'Falha ao auditar servidor.';
+      setParityError(
+        raw === 'ADMIN_AUTH_REQUIRED'
+          ? 'Conecte a conta Google oficial do gestor para auditar o Firestore.'
+          : raw
+      );
+    } finally {
+      setIsAuditingParity(false);
+    }
+  };
+
+  // Executa auditoria silenciosa de paridade Presentes <-> Certificados ao abrir a aba conectado
+  useEffect(() => {
+    if (subView === 'tracking' && isCloudAdminConnected && onAuditCertificateParity) {
+      runServerParityAudit(true);
+    }
+  }, [subView, isCloudAdminConnected, registrations.length]);
 
   const updateDraft = (updater: Partial<CertificateDesignConfig> | ((prev: CertificateDesignConfig) => CertificateDesignConfig)) => {
     setIsDesignDirty(true);
@@ -189,6 +242,7 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
 
     let uniqueDownloaders = 0;
     let totalDownloadEvents = 0;
+    let presentCount = 0;
     let issuedCount = 0;
     let issuedNotDownloaded = 0;
 
@@ -196,7 +250,9 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
       const logEntry = byRegId.get(reg.id);
       const count = Math.max(reg.certificateDownloadCount || 0, logEntry?.count || 0);
       const hasDownloaded = Boolean(reg.certificateDownloaded || count > 0);
-      const isEligibleIssued = reg.status === 'presente' && Boolean(reg.certificateIssued);
+      const isPresent = reg.status === 'presente';
+      const isEligibleIssued = isPresent && Boolean(reg.certificateIssued);
+      if (isPresent) presentCount += 1;
       if (isEligibleIssued) issuedCount += 1;
       if (hasDownloaded) {
         uniqueDownloaders += 1;
@@ -210,6 +266,8 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
       byRegId,
       uniqueDownloaders,
       totalDownloadEvents,
+      presentCount,
+      presentPendingReleaseCount: Math.max(0, presentCount - issuedCount),
       issuedCount,
       issuedNotDownloaded
     };
@@ -306,19 +364,75 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
     if (isReleasingBatch) return;
     setIsReleasingBatch(true);
     setActionNotice(null);
+    setParityError(null);
     try {
+      // Usa gravação em lote otimizada (writeBatch de até 150 participantes por lote)
+      // para liberar centenas de presentes de uma só vez em segundos, com auditoria no servidor.
       const updatedCount = await onReleaseAllPresentCertificates();
-      if (updatedCount > 0) {
-        showTempNotice(`${updatedCount} certificado(s) liberado(s) e confirmado(s) no Firestore.`);
+      if (onAuditCertificateParity) {
+        const report = await onAuditCertificateParity();
+        setParityReport(report);
+        if (report.isPerfectParity) {
+          showTempNotice(
+            `Todos os ${report.readyForPublicDownloadCount} participante(s) presente(s) foram liberados de uma só vez no Firestore! (${report.absentWithBlockedCertCount} ausente(s) mantido(s) bloqueado(s)).`
+          );
+        } else {
+          showTempNotice(
+            `Liberação concluída com ${report.mismatches.length} pendência(s) remanescente(s) — verifique o detalhe na auditoria abaixo.`,
+            'error'
+          );
+        }
+      } else if (updatedCount > 0) {
+        showTempNotice(`${updatedCount} certificado(s) liberado(s) de uma só vez e confirmado(s) no Firestore.`);
       } else {
-        showTempNotice('Todos os participantes credenciados já possuem certificado liberado.');
+        showTempNotice('Todos os participantes presentes já estão com certificado liberado.');
       }
     } catch (err: unknown) {
       const raw = err instanceof Error ? err.message : 'Falha ao gravar lote no Firestore.';
       showTempNotice(
         raw === 'ADMIN_AUTH_REQUIRED'
           ? 'Sessão Google expirada ou desconectada. Reconecte para liberar em lote.'
-          : `Não foi possível liberar em lote: ${raw}`,
+          : `Não foi possível liberar/sincronizar em lote: ${raw}`,
+        'error'
+      );
+    } finally {
+      setIsReleasingBatch(false);
+    }
+  };
+
+  const handleLockAllCertificates = async () => {
+    if (!isCloudAdminConnected) {
+      showTempNotice(
+        'Conecte a conta Google oficial do gestor para bloquear certificados no Firestore.',
+        'error'
+      );
+      return;
+    }
+    if (!onLockAllCertificates || isReleasingBatch) return;
+    if (downloadSummary.issuedCount === 0) {
+      showTempNotice('Todos os certificados já estão bloqueados no momento.');
+      return;
+    }
+
+    setIsReleasingBatch(true);
+    setActionNotice(null);
+    setParityError(null);
+    try {
+      const lockedCount = await onLockAllCertificates();
+      if (onAuditCertificateParity) {
+        await runServerParityAudit(true);
+      }
+      showTempNotice(
+        lockedCount > 0
+          ? `${lockedCount} certificado(s) bloqueado(s) no Firestore. A presença dos participantes foi preservada e o download público está suspenso até nova liberação manual.`
+          : 'Todos os certificados já estavam bloqueados.'
+      );
+    } catch (err: unknown) {
+      const raw = err instanceof Error ? err.message : 'Falha ao bloquear certificados no Firestore.';
+      showTempNotice(
+        raw === 'ADMIN_AUTH_REQUIRED'
+          ? 'Sessão Google expirada ou desconectada. Reconecte para bloquear em lote.'
+          : `Não foi possível bloquear os certificados: ${raw}`,
         'error'
       );
     } finally {
@@ -427,7 +541,10 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
     const sanitizedDraft: CertificateDesignConfig = {
       ...draftDesign,
       bannerImageUrl: cleanBanner,
-      showBannerImage: cleanBanner ? Boolean(draftDesign.showBannerImage) : false
+      showBannerImage: cleanBanner ? Boolean(draftDesign.showBannerImage) : false,
+      signature1ImageUrl: sanitizeSignatureImageUrl(draftDesign.signature1ImageUrl),
+      signature2ImageUrl: sanitizeSignatureImageUrl(draftDesign.signature2ImageUrl),
+      signature3ImageUrl: sanitizeSignatureImageUrl(draftDesign.signature3ImageUrl)
     };
 
     setIsSavingDesign(true);
@@ -500,9 +617,9 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
       registrations.find((r) => r.id === previewAttendeeId) ||
       registrations[0] || {
         id: 'preview',
-        code: 'CAR-SM-001',
-        fullName: 'Amanda Silveira Abreu',
-        cpf: '102.345.678-90',
+        code: 'CAR-SM-TESTE',
+        fullName: 'Maria Clara Oliveira Fernandes',
+        cpf: '123.456.789-00',
         email: 'participante@sus.mg.gov.br',
         phone: '(32) 99999-0000',
         city: 'Carangola',
@@ -515,6 +632,67 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
       }
     );
   }, [registrations, previewAttendeeId]);
+
+  const buildCurrentTestConfig = (): EventConfig => {
+    const cleanBanner = sanitizeCertificateBannerUrl(draftDesign.bannerImageUrl);
+    const sanitizedDraft: CertificateDesignConfig = {
+      ...draftDesign,
+      bannerImageUrl: cleanBanner,
+      showBannerImage: cleanBanner ? Boolean(draftDesign.showBannerImage) : false,
+      signature1ImageUrl: sanitizeSignatureImageUrl(draftDesign.signature1ImageUrl),
+      signature2ImageUrl: sanitizeSignatureImageUrl(draftDesign.signature2ImageUrl),
+      signature3ImageUrl: sanitizeSignatureImageUrl(draftDesign.signature3ImageUrl)
+    };
+    return {
+      ...config,
+      certificateDesign: sanitizedDraft
+    };
+  };
+
+  const handleDownloadTestCertificate = async (mode: 'pdf' | 'print' = 'pdf') => {
+    if (isDownloadingTestPdf) return;
+    const testConfig = buildCurrentTestConfig();
+    const testAttendee: Registration = {
+      ...previewAttendee,
+      status: 'presente',
+      certificateIssued: true
+    };
+
+    if (mode === 'print') {
+      const opened = openCertificatePrintWindow(testAttendee, testConfig);
+      if (opened) {
+        showTempNotice(
+          `Janela de impressão / visualização A4 aberta para teste (${testAttendee.fullName}).`
+        );
+      } else {
+        showTempNotice(
+          'Não foi possível abrir a janela de impressão. Tente clicar em "Baixar Teste (PDF)".',
+          'error'
+        );
+      }
+      return;
+    }
+
+    setIsDownloadingTestPdf(true);
+    setActionNotice(null);
+    try {
+      const filename = await exportCertificateToRealPdf(testAttendee, testConfig);
+      showTempNotice(
+        `Certificado de teste (${filename}) baixado em PDF A4 paisagem! Nenhum participante real foi alterado ou liberado.`
+      );
+    } catch (err) {
+      console.warn('Falha ao gerar PDF de teste direto, abrindo janela oficial de impressão:', err);
+      const opened = openCertificatePrintWindow(testAttendee, testConfig);
+      showTempNotice(
+        opened
+          ? 'Janela oficial de impressão/PDF aberta para você salvar e conferir o certificado de teste.'
+          : 'Não foi possível gerar o PDF de teste neste navegador. Tente novamente ou use Imprimir.',
+        opened ? 'success' : 'error'
+      );
+    } finally {
+      setIsDownloadingTestPdf(false);
+    }
+  };
 
   const downloadRate =
     downloadSummary.issuedCount > 0
@@ -540,32 +718,49 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
           </p>
         </div>
 
-        {/* Segmented Sub-view Switch */}
-        <div className="flex items-center gap-1 p-1 bg-stone-100 rounded-xl border border-stone-200 shrink-0 self-start md:self-auto">
+        {/* Segmented Sub-view Switch + Quick Test PDF Download */}
+        <div className="flex flex-wrap items-center gap-2 shrink-0 self-start md:self-auto">
           <button
             type="button"
-            onClick={() => setSubView('tracking')}
-            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-              subView === 'tracking'
-                ? 'bg-[#0a3641] text-white shadow-xs'
-                : 'text-stone-600 hover:text-stone-900'
-            }`}
+            disabled={isDownloadingTestPdf}
+            onClick={() => handleDownloadTestCertificate('pdf')}
+            title="Baixar agora um PDF A4 paisagem de teste para conferir visual, fontes e assinaturas (não altera nenhum participante)"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold text-white bg-[#ea7a38] hover:bg-[#d96522] rounded-xl shadow-xs transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
           >
-            <Users className="w-3.5 h-3.5" />
-            <span>Emissões & Quem Baixou</span>
+            {isDownloadingTestPdf ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Download className="w-3.5 h-3.5" />
+            )}
+            <span>{isDownloadingTestPdf ? 'Gerando PDF...' : 'Baixar Teste (PDF)'}</span>
           </button>
-          <button
-            type="button"
-            onClick={() => setSubView('design')}
-            className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-              subView === 'design'
-                ? 'bg-[#ea7a38] text-white shadow-xs'
-                : 'text-stone-600 hover:text-stone-900'
-            }`}
-          >
-            <Palette className="w-3.5 h-3.5" />
-            <span>Design do Certificado</span>
-          </button>
+
+          <div className="flex items-center gap-1 p-1 bg-stone-100 rounded-xl border border-stone-200">
+            <button
+              type="button"
+              onClick={() => setSubView('tracking')}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                subView === 'tracking'
+                  ? 'bg-[#0a3641] text-white shadow-xs'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>Emissões &amp; Quem Baixou</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubView('design')}
+              className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                subView === 'design'
+                  ? 'bg-[#ea7a38] text-white shadow-xs'
+                  : 'text-stone-600 hover:text-stone-900'
+              }`}
+            >
+              <Palette className="w-3.5 h-3.5" />
+              <span>Design do Certificado</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -602,6 +797,82 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
       {/* SUBVIEW 1: TRACKING & MANAGEMENT */}
       {subView === 'tracking' && (
         <div className="space-y-6">
+          {/* MASTER 1-CLICK RELEASE CONTROL (TOP OF TAB — RELEASES ALL PRESENT ATTENDEES AT ONCE) */}
+          <div
+            className={`rounded-2xl border-2 p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs ${
+              downloadSummary.presentCount > 0 && downloadSummary.presentPendingReleaseCount === 0
+                ? 'bg-emerald-50/90 border-emerald-300'
+                : 'bg-gradient-to-r from-[#0a3641]/[0.04] via-white to-amber-50/70 border-[#0a3641]/25'
+            }`}
+          >
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold uppercase tracking-wide bg-[#0a3641] text-white">
+                  {downloadSummary.presentCount > 0 && downloadSummary.presentPendingReleaseCount === 0 ? (
+                    <Unlock className="w-3 h-3 text-emerald-300" />
+                  ) : (
+                    <Lock className="w-3 h-3 text-amber-300" />
+                  )}
+                  <span>Controle Geral em 1 Clique (Dupla Trava)</span>
+                </span>
+                <span className="text-xs font-bold text-[#0a3641]">
+                  {downloadSummary.presentCount === 0
+                    ? 'Nenhum participante marcado como Presente ainda'
+                    : downloadSummary.presentPendingReleaseCount === 0
+                      ? `Todos os ${downloadSummary.presentCount} presentes já estão liberados`
+                      : `${downloadSummary.presentPendingReleaseCount} de ${downloadSummary.presentCount} presente(s) aguardando sua liberação`}
+                </span>
+              </div>
+              <p className="text-xs text-stone-700 max-w-2xl leading-relaxed">
+                <strong>Você não precisa liberar um por um:</strong> faça os check-ins normalmente durante o simpósio (os certificados continuam bloqueados). Quando o evento terminar ({CERTIFICATE_RELEASE_LABEL}) e você decidir abrir a emissão, aperte <strong>1 único botão</strong> ao lado para liberar <strong>todos os presentes de uma só vez</strong> — mantendo todos os ausentes bloqueados.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <button
+                type="button"
+                disabled={!isCloudAdminConnected || isReleasingBatch}
+                onClick={handleReleaseAllPresent}
+                title={
+                  !isCloudAdminConnected
+                    ? 'Conecte a conta Google oficial do gestor para liberar todos os presentes na nuvem.'
+                    : 'Liberar de uma só vez os certificados de TODOS os participantes com check-in confirmado (Presente)'
+                }
+                className="inline-flex items-center justify-center gap-2 px-5 py-3 text-xs sm:text-sm font-extrabold text-white bg-emerald-700 hover:bg-emerald-600 active:scale-[0.99] rounded-xl transition-all cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+              >
+                {isReleasingBatch ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Unlock className="w-4 h-4" />
+                )}
+                <span>
+                  {isReleasingBatch
+                    ? 'Liberando Todos os Presentes...'
+                    : `Liberar Todos os Presentes (${downloadSummary.presentCount})`}
+                </span>
+              </button>
+
+              {onLockAllCertificates && (
+                <button
+                  type="button"
+                  disabled={!isCloudAdminConnected || isReleasingBatch || downloadSummary.issuedCount === 0}
+                  onClick={handleLockAllCertificates}
+                  title={
+                    !isCloudAdminConnected
+                      ? 'Conecte a conta Google oficial do gestor para bloquear certificados na nuvem.'
+                      : downloadSummary.issuedCount === 0
+                        ? 'Todos os certificados já estão bloqueados'
+                        : 'Suspender imediatamente a emissão pública de todos os certificados sem perder o check-in'
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-3 text-xs font-extrabold text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-300 rounded-xl transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Lock className="w-4 h-4" />
+                  <span>Bloquear Todos</span>
+                </button>
+              )}
+            </div>
+          </div>
+
           {/* 4 KPI Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white rounded-2xl border border-stone-200 p-4 flex flex-col justify-between">
@@ -636,7 +907,7 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
                 </span>
               </div>
               <div className="mt-1.5 text-[11px] text-stone-500">
-                Aptos por credenciamento ou liberação manual
+                Liberados manualmente pelo gestor (check-in não libera sozinho)
               </div>
             </div>
 
@@ -652,7 +923,7 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
                 <span className="text-xs text-stone-500">participantes</span>
               </div>
               <div className="mt-1.5 text-[11px] text-stone-500">
-                Com presença validada, aguardando emissão
+                Liberados manualmente, aguardando o participante baixar
               </div>
             </div>
 
@@ -774,54 +1045,138 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
             )}
           </div>
 
-          {/* Batch Certificate Release & Centralization Notice (Gestão de Inscritos & Check-in somente no Módulo de Inscritos) */}
+          {/* Server-Verified Parity Panel: Lista de Presentes <-> Permissões de Certificado */}
           {/* Regra de guarda individual preservada: disabled={!isPresent || !isCloudAdminConnected || busyRegId === reg.id} */}
-          <div className="bg-white rounded-2xl border border-stone-200 p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <h4 className="text-base font-bold text-[#0a3641] flex items-center gap-2">
-                <Users className="w-4 h-4 text-[#ea7a38]" />
-                <span>Liberação em Lote &amp; Centralização no Módulo de Inscritos</span>
-              </h4>
-              <p className="text-xs text-stone-600 max-w-2xl">
-                A gestão de participantes, filtros por nome/e-mail/número de inscrição e o check-in de presença são realizados exclusivamente no <strong>Módulo de Inscritos</strong>. Abaixo você pode liberar em lote os certificados de todos os participantes já credenciados como presentes.
-              </p>
+          <div
+            className={`rounded-2xl border p-4 sm:p-5 space-y-4 ${
+              parityReport
+                ? parityReport.isPerfectParity
+                  ? 'bg-emerald-50/70 border-emerald-300'
+                  : 'bg-amber-50/80 border-amber-300'
+                : 'bg-white border-stone-200'
+            }`}
+          >
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <h4 className="text-sm sm:text-base font-extrabold text-[#0a3641] flex items-center gap-2">
+                  <ShieldCheck
+                    className={`w-5 h-5 shrink-0 ${
+                      parityReport
+                        ? parityReport.isPerfectParity
+                          ? 'text-emerald-600'
+                          : 'text-amber-600'
+                        : 'text-[#028090]'
+                    }`}
+                  />
+                  <span>Auditoria no Servidor: Presentes ↔ Certificados</span>
+                </h4>
+                <p className="text-xs text-stone-600 max-w-2xl leading-relaxed">
+                  Confere diretamente no banco de dados quantos participantes presentes já foram liberados pelo botão geral acima e confirma que <strong>0 ausentes ou cancelados</strong> conseguem emitir certificado.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {onAuditCertificateParity && (
+                  <button
+                    type="button"
+                    disabled={!isCloudAdminConnected || isAuditingParity || isReleasingBatch}
+                    onClick={() => runServerParityAudit(false)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-[#0a3641] bg-white hover:bg-stone-100 border border-stone-300 rounded-xl transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isAuditingParity ? 'animate-spin' : ''}`} />
+                    <span>{isAuditingParity ? 'Auditando...' : 'Verificar Sincronia'}</span>
+                  </button>
+                )}
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              {onGoToAttendees && (
+            {parityError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold">
+                {parityError}
+              </div>
+            )}
+
+            {parityReport && (
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                  <div className="p-2.5 rounded-xl bg-white/90 border border-stone-200">
+                    <div className="text-[10px] font-bold text-stone-500 uppercase">Presentes no Servidor</div>
+                    <div className="text-lg font-black text-[#0a3641] font-mono tabular-nums">
+                      {parityReport.totalPresentOnServer}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white/90 border border-stone-200">
+                    <div className="text-[10px] font-bold text-stone-500 uppercase">Liberados p/ Retirada</div>
+                    <div className="text-lg font-black text-emerald-700 font-mono tabular-nums">
+                      {parityReport.readyForPublicDownloadCount}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white/90 border border-stone-200">
+                    <div className="text-[10px] font-bold text-stone-500 uppercase">Ausentes Bloqueados</div>
+                    <div className="text-lg font-black text-stone-700 font-mono tabular-nums">
+                      {parityReport.absentWithBlockedCertCount}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-white/90 border border-stone-200">
+                    <div className="text-[10px] font-bold text-stone-500 uppercase">Divergências</div>
+                    <div
+                      className={`text-lg font-black font-mono tabular-nums ${
+                        parityReport.isPerfectParity ? 'text-emerald-700' : 'text-rose-700'
+                      }`}
+                    >
+                      {parityReport.mismatches.length}
+                    </div>
+                  </div>
+                </div>
+
+                {parityReport.isPerfectParity ? (
+                  <div className="p-3 rounded-xl bg-emerald-100/80 border border-emerald-300 text-xs font-bold text-emerald-950 flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                      <span>
+                        100% Sincronizado no Firestore: todos os {parityReport.readyForPublicDownloadCount} presente(s) conseguem retirar o certificado sem erro e nenhum ausente tem acesso.
+                      </span>
+                    </span>
+                    <span className="text-[10px] font-mono text-emerald-800 shrink-0">
+                      {new Date(parityReport.checkedAt).toLocaleTimeString('pt-BR')}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="p-3 rounded-xl bg-white border border-amber-300 space-y-2">
+                    <div className="text-xs font-extrabold text-amber-900 flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                      <span>
+                        {parityReport.mismatches.length} pendência(s) encontrada(s) — quando quiser liberar para todos os presentes de uma vez, clique em &quot;Liberar Todos os Presentes&quot; no topo desta aba:
+                      </span>
+                    </div>
+                    <div className="max-h-40 overflow-y-auto divide-y divide-stone-100 text-[11px]">
+                      {parityReport.mismatches.map((m, idx) => (
+                        <div key={`${m.code}-${idx}`} className="py-1.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                          <span className="font-bold text-stone-900">
+                            {m.fullName} <span className="font-mono text-stone-500">[{m.code}]</span>
+                          </span>
+                          <span className="text-amber-800">{m.detail}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {onGoToAttendees && (
+              <div className="pt-2 border-t border-black/5 flex flex-wrap items-center justify-between gap-2 text-xs text-stone-600">
+                <span>Para marcar presença (check-in em 1 toque) no celular, tablet ou computador:</span>
                 <button
                   type="button"
                   onClick={onGoToAttendees}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-[#0a3641] bg-stone-100 hover:bg-stone-200 border border-stone-300 rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-[#0a3641] bg-white hover:bg-stone-100 border border-stone-300 rounded-xl transition-colors cursor-pointer"
                 >
-                  <Users className="w-4 h-4 text-[#ea7a38]" />
+                  <Users className="w-3.5 h-3.5 text-[#ea7a38]" />
                   <span>Ir para Módulo de Inscritos (Check-in)</span>
                 </button>
-              )}
-
-              <button
-                type="button"
-                disabled={!isCloudAdminConnected || isReleasingBatch}
-                onClick={handleReleaseAllPresent}
-                title={
-                  !isCloudAdminConnected
-                    ? 'Conecte a conta Google oficial do gestor para liberar certificados na nuvem.'
-                    : 'Liberar certificados para todos os participantes presentes'
-                }
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-600 rounded-xl transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {isReleasingBatch ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="w-4 h-4" />
-                )}
-                <span>
-                  {isReleasingBatch
-                    ? 'Salvando no Firestore...'
-                    : 'Liberar Certificados para Todos os Presentes'}
-                </span>
-              </button>
-            </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -997,11 +1352,12 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-stone-700 mb-1">Etiqueta do Título</label>
+                  <label className="block text-[11px] font-bold text-stone-700 mb-1">Etiqueta Opcional do Título</label>
                   <input
                     type="text"
                     value={draftDesign.badgeLabel}
                     onChange={(e) => updateDraft({ badgeLabel: e.target.value })}
+                    placeholder="Deixe vazio para não repetir CERTIFICADO"
                     className="w-full px-3 py-1.5 text-xs border border-stone-300 rounded-lg"
                   />
                 </div>
@@ -1124,14 +1480,6 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
                 <label className="flex items-center gap-2 p-2 rounded-lg border border-stone-200 bg-stone-50 cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={draftDesign.showQrValidation}
-                    onChange={(e) => updateDraft({ showQrValidation: e.target.checked })}
-                  />
-                  <span>Exibir QR / Autenticação</span>
-                </label>
-                <label className="flex items-center gap-2 p-2 rounded-lg border border-stone-200 bg-stone-50 cursor-pointer">
-                  <input
-                    type="checkbox"
                     checked={draftDesign.showWatermark}
                     onChange={(e) => updateDraft({ showWatermark: e.target.checked })}
                   />
@@ -1196,10 +1544,17 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
               )}
             </div>
 
-            {/* Signatures */}
+            {/* Signatures (Automatic on 100% of Certificates) */}
             <div className="space-y-3 pt-2 border-t border-stone-100">
-              <label className="block text-xs font-bold text-stone-700">Assinaturas Oficiais</label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-stone-700">
+                  Assinaturas Oficiais (Aplicadas Automaticamente em 100% dos Certificados)
+                </label>
+                <p className="text-[11px] text-stone-500 mt-0.5 leading-snug">
+                  Cadastre a rubrica/assinatura <strong>uma única vez</strong> (desenhando na tela ou subindo uma foto feita em papel branco). Todos os certificados baixados já sairão assinados automaticamente.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 gap-3">
                 <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
                   <span className="text-[10px] font-mono font-bold text-stone-500 uppercase">Assinatura 1</span>
                   <input
@@ -1222,6 +1577,12 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
                     onChange={(e) => updateDraft({ signature1Org: e.target.value })}
                     placeholder="Órgão / Setor"
                     className="w-full px-2.5 py-1.5 text-xs border border-stone-300 rounded-lg bg-white"
+                  />
+                  <SignaturePadField
+                    label="Assinatura 1"
+                    signerName={draftDesign.signature1Name}
+                    value={draftDesign.signature1ImageUrl}
+                    onChange={(url) => updateDraft({ signature1ImageUrl: url })}
                   />
                 </div>
 
@@ -1247,6 +1608,43 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
                     onChange={(e) => updateDraft({ signature2Org: e.target.value })}
                     placeholder="Órgão / Setor"
                     className="w-full px-2.5 py-1.5 text-xs border border-stone-300 rounded-lg bg-white"
+                  />
+                  <SignaturePadField
+                    label="Assinatura 2"
+                    signerName={draftDesign.signature2Name}
+                    value={draftDesign.signature2ImageUrl}
+                    onChange={(url) => updateDraft({ signature2ImageUrl: url })}
+                  />
+                </div>
+
+                <div className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
+                  <span className="text-[10px] font-mono font-bold text-stone-500 uppercase">Assinatura 3</span>
+                  <input
+                    type="text"
+                    value={draftDesign.signature3Name || ''}
+                    onChange={(e) => updateDraft({ signature3Name: e.target.value })}
+                    placeholder="Nome Completo"
+                    className="w-full px-2.5 py-1.5 text-xs border border-stone-300 rounded-lg bg-white"
+                  />
+                  <input
+                    type="text"
+                    value={draftDesign.signature3Role || ''}
+                    onChange={(e) => updateDraft({ signature3Role: e.target.value })}
+                    placeholder="Profissão / Cargo"
+                    className="w-full px-2.5 py-1.5 text-xs border border-stone-300 rounded-lg bg-white"
+                  />
+                  <input
+                    type="text"
+                    value={draftDesign.signature3Org || ''}
+                    onChange={(e) => updateDraft({ signature3Org: e.target.value })}
+                    placeholder="Órgão / Setor"
+                    className="w-full px-2.5 py-1.5 text-xs border border-stone-300 rounded-lg bg-white"
+                  />
+                  <SignaturePadField
+                    label="Assinatura 3"
+                    signerName={draftDesign.signature3Name || 'Camila Oliveira Carneiro Lima'}
+                    value={draftDesign.signature3ImageUrl}
+                    onChange={(url) => updateDraft({ signature3ImageUrl: url })}
                   />
                 </div>
               </div>
@@ -1291,7 +1689,7 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
                 </p>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={previewAttendee.id}
                   onChange={(e) => setPreviewAttendeeId(e.target.value)}
@@ -1306,39 +1704,27 @@ export const AdminCertificateManager: React.FC<AdminCertificateManagerProps> = (
                 </select>
                 <button
                   type="button"
-                  disabled={isSavingDesign}
-                  onClick={async () => {
-                    if (!isCloudAdminConnected) {
-                      showTempNotice(
-                        'Design não salvo no Firestore (conecte a conta Google para gravar). Abrindo pré-visualização atual.',
-                        'error'
-                      );
-                      onPreviewCertificate(previewAttendee);
-                      return;
-                    }
-                    const cleanBanner = sanitizeCertificateBannerUrl(draftDesign.bannerImageUrl);
-                    const sanitizedDraft: CertificateDesignConfig = {
-                      ...draftDesign,
-                      bannerImageUrl: cleanBanner,
-                      showBannerImage: cleanBanner ? Boolean(draftDesign.showBannerImage) : false
-                    };
-                    setIsSavingDesign(true);
-                    try {
-                      await onUpdateConfig({ ...config, certificateDesign: sanitizedDraft });
-                      setIsDesignDirty(false);
-                      onPreviewCertificate(previewAttendee);
-                    } catch (err: unknown) {
-                      const raw =
-                        err instanceof Error ? err.message : 'Falha ao salvar design no Firestore.';
-                      showTempNotice(`Não foi possível salvar antes de testar PDF: ${raw}`, 'error');
-                    } finally {
-                      setIsSavingDesign(false);
-                    }
-                  }}
+                  disabled={isDownloadingTestPdf}
+                  onClick={() => handleDownloadTestCertificate('pdf')}
+                  title="Baixar agora o arquivo PDF A4 paisagem exatamente com o design e as assinaturas atuais"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#ea7a38] hover:bg-[#d96522] rounded-lg transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
                 >
+                  {isDownloadingTestPdf ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isDownloadingTestPdf ? 'Gerando PDF...' : 'Baixar Teste (PDF)'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isDownloadingTestPdf}
+                  onClick={() => handleDownloadTestCertificate('print')}
+                  title="Abrir visualização em tela cheia / janela de impressão A4 paisagem"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-[#0a3641] bg-stone-100 hover:bg-stone-200 border border-stone-300 rounded-lg transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+                >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>Testar PDF</span>
+                  <span>Imprimir Teste</span>
                 </button>
               </div>
             </div>

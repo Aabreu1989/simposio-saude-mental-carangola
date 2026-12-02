@@ -3,24 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
-import {
-  CheckCircle,
-  QrCode,
-  Calendar,
-  Clock,
-  MapPin,
-  Award,
-  FileCheck2
-} from 'lucide-react';
+import React, { useRef, useState, useEffect } from 'react';
 import { Registration, EventConfig, CertificateDesignConfig } from '../types.ts';
 import {
   formatCPF,
-  generateCertificateHash,
   getCertificateDesign,
   sanitizeCertificateBannerUrl,
   formatCertificateBodyText
 } from '../utils/helpers.ts';
+import { sanitizeSignatureImageUrl } from '../utils/signatureProcessor.ts';
 
 interface CertificateSheetProps {
   attendee: Registration;
@@ -29,395 +20,825 @@ interface CertificateSheetProps {
   id?: string;
 }
 
+const SHEET_WIDTH = 1122; // 297mm @ 96 DPI (A4 Landscape)
+const SHEET_HEIGHT = 794; // 210mm @ 96 DPI (A4 Landscape)
+
+/**
+ * Pure Hex/RGBA A4 Landscape Certificate Sheet modeled faithfully after the official
+ * Carangola Mental Health Symposium watercolor visual identity.
+ * Uses fixed 1122x794 logical coordinates scaled proportionally to any viewport, and ZERO
+ * Tailwind v4 oklch() color classes inside the printable canvas so html2pdf/print never fail.
+ */
 export const CertificateSheet: React.FC<CertificateSheetProps> = ({
   attendee,
   config,
   designOverride,
   id = 'certificado-oficial-impressao'
 }) => {
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const [scale, setScale] = useState(1);
+
+  useEffect(() => {
+    const el = wrapperRef.current;
+    if (!el) return;
+
+    const updateScale = () => {
+      const w = el.clientWidth;
+      if (w > 0) {
+        setScale(Math.min(1, w / SHEET_WIDTH));
+      }
+    };
+
+    updateScale();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateScale);
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', updateScale);
+    return () => window.removeEventListener('resize', updateScale);
+  }, []);
+
   const design = designOverride
     ? {
         ...getCertificateDesign(config),
         ...designOverride,
-        bannerImageUrl: sanitizeCertificateBannerUrl(designOverride.bannerImageUrl)
+        bannerImageUrl: sanitizeCertificateBannerUrl(designOverride.bannerImageUrl),
+        signature1ImageUrl: sanitizeSignatureImageUrl(designOverride.signature1ImageUrl),
+        signature2ImageUrl: sanitizeSignatureImageUrl(designOverride.signature2ImageUrl),
+        signature3ImageUrl: sanitizeSignatureImageUrl(designOverride.signature3ImageUrl)
       }
     : getCertificateDesign(config);
+
   const bodyText = formatCertificateBodyText(design.bodyTemplate, config);
 
-  const primaryColor = design.primaryColor || '#0a3641';
+  const primaryColor = design.primaryColor || '#083543';
   const accentColor = design.accentColor || '#ea7a38';
-  const secondaryColor = design.secondaryColor || '#028090';
-  const backgroundColor = design.backgroundColor || '#ffffff';
+  const secondaryColor = design.secondaryColor || '#0e7b86';
+  const backgroundColor = design.backgroundColor || '#faf7f1';
 
   const isSerif = design.fontFamily === 'serif';
   const isClassic = design.layoutTheme === 'institutional_classic';
   const isModernClean = design.layoutTheme === 'modern_clean';
   const isRapsWaves = !isClassic && !isModernClean;
 
-  const outerBorderWidth =
-    design.borderStyle === 'minimal' ? '2px' : design.borderStyle === 'classic' ? '6px' : '7px';
+  const fontStack = isSerif
+    ? 'Georgia, "Times New Roman", Times, serif'
+    : '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+
   const safeBannerUrl = design.showBannerImage
     ? sanitizeCertificateBannerUrl(design.bannerImageUrl)
     : '';
 
+  const sig1Img = sanitizeSignatureImageUrl(design.signature1ImageUrl);
+  const sig2Img = sanitizeSignatureImageUrl(design.signature2ImageUrl);
+  const sig3Img = sanitizeSignatureImageUrl(design.signature3ImageUrl);
+
+  const sig1Name = design.signature1Name || 'Gisella Loiola Consensa';
+  const sig1Role = design.signature1Role || 'Secretária Municipal de Saúde';
+  const sig1Org = design.signature1Org || 'Secretaria Municipal de Saúde · Carangola/MG';
+
+  const sig2Name = design.signature2Name || 'Christine Vianna';
+  const sig2Role = design.signature2Role || 'Arteterapeuta · Supervisora Clínico-Institucional da RAPS';
+  const sig2Org = design.signature2Org || 'Rede de Atenção Psicossocial · Carangola/MG';
+
+  const sig3Name = design.signature3Name || 'Camila Oliveira Carneiro Lima';
+  const sig3Role = design.signature3Role || 'Fisioterapeuta · Superintendente de Saúde Mental';
+  const sig3Org = design.signature3Org || 'Superintendência de Saúde Mental · Carangola/MG';
+
   const cpfDigits = (attendee.cpf || '').replace(/\D/g, '');
-  const hasValidCpf = cpfDigits.length === 11;
-  const displayCpf = hasValidCpf ? formatCPF(attendee.cpf) : attendee.code;
-  const certHash = generateCertificateHash(attendee.code, attendee.cpf);
+  const hasValidCpf = cpfDigits.length === 11 && cpfDigits !== '00000000000';
+  const displayCpf = hasValidCpf ? formatCPF(attendee.cpf) : '';
+  const rawBadgeLabel = (design.badgeLabel || '').trim();
+  const visibleBadgeLabel = /^certificado oficial de participa[cç][aã]o$/i.test(rawBadgeLabel)
+    ? ''
+    : rawBadgeLabel;
+
+  const outerBorderCss =
+    design.borderStyle === 'double'
+      ? `6px solid ${primaryColor}`
+      : design.borderStyle === 'classic'
+        ? `4px solid ${primaryColor}`
+        : `1px solid rgba(8, 53, 67, 0.18)`;
 
   return (
     <div
-      id={id}
-      className={`print-certificate-container relative text-stone-800 w-full max-w-[1080px] mx-auto aspect-[297/210] flex flex-col justify-between p-5 sm:p-7 md:p-8 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden select-none ${
-        isSerif ? 'font-serif' : 'font-sans'
-      }`}
+      ref={wrapperRef}
       style={{
-        boxSizing: 'border-box',
-        backgroundColor,
-        border: `${outerBorderWidth} solid ${primaryColor}`
+        width: '100%',
+        maxWidth: `${SHEET_WIDTH}px`,
+        margin: '0 auto',
+        position: 'relative',
+        height: `${Math.round(SHEET_HEIGHT * scale)}px`,
+        overflow: 'hidden',
+        borderRadius: '14px',
+        boxShadow: '0 18px 45px rgba(8, 53, 67, 0.16)',
+        backgroundColor
       }}
     >
-      {/* Theme Visual Accents */}
-      {isRapsWaves && (
-        <div
-          aria-hidden="true"
-          className="absolute top-0 left-0 right-0 h-1.5 pointer-events-none"
-          style={{
-            background: `linear-gradient(90deg, ${primaryColor}, ${secondaryColor}, ${accentColor})`
-          }}
-        />
-      )}
-      {isModernClean && (
-        <div
-          aria-hidden="true"
-          className="absolute top-0 bottom-0 left-0 w-1.5 pointer-events-none"
-          style={{
-            background: `linear-gradient(180deg, ${primaryColor}, ${accentColor})`
-          }}
-        />
-      )}
+      <style>{`
+        #${id}, #${id} * {
+          box-sizing: border-box;
+          border-color: #d8d1c4;
+          outline-color: ${primaryColor};
+        }
+      `}</style>
 
-      {/* Ornamental Inner Borders per borderStyle */}
-      {design.borderStyle === 'double' && (
-        <>
-          <div
-            className="absolute inset-2 sm:inset-3 border sm:border-2 rounded-xl pointer-events-none"
-            style={{ borderColor: accentColor }}
+      <div
+        id={id}
+        className="print-certificate-container"
+        style={{
+          width: `${SHEET_WIDTH}px`,
+          height: `${SHEET_HEIGHT}px`,
+          transform: `scale(${scale})`,
+          transformOrigin: 'top left',
+          position: 'relative',
+          overflow: 'hidden',
+          backgroundColor,
+          color: '#1e293b',
+          fontFamily: fontStack,
+          border: outerBorderCss,
+          userSelect: 'none'
+        }}
+      >
+        {/* 1. OFFICIAL WATERCOLOR ARTWORK PLATE (A4 LANDSCAPE) */}
+        {isRapsWaves && (
+          <img
+            src="/assets/certificado-fundo-aquarela-carangola.jpg"
+            alt=""
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              pointerEvents: 'none',
+              zIndex: 0
+            }}
           />
-          <div className="absolute inset-3 sm:inset-4 border border-stone-200/80 rounded-lg pointer-events-none" />
-        </>
-      )}
-      {design.borderStyle === 'classic' && (
-        <div
-          className="absolute inset-2.5 sm:inset-3.5 border rounded-xl pointer-events-none opacity-65"
-          style={{ borderColor: accentColor }}
-        />
-      )}
+        )}
 
-      {/* Corner Geometric Accents (omitted in modern_clean) */}
-      {!isModernClean && (
-        <>
-          <div className="absolute top-2 left-2 w-4 h-4 border-t-2 border-l-2 pointer-events-none" style={{ borderColor: primaryColor }} />
-          <div className="absolute top-2 right-2 w-4 h-4 border-t-2 border-r-2 pointer-events-none" style={{ borderColor: primaryColor }} />
-          <div className="absolute bottom-2 left-2 w-4 h-4 border-b-2 border-l-2 pointer-events-none" style={{ borderColor: primaryColor }} />
-          <div className="absolute bottom-2 right-2 w-4 h-4 border-b-2 border-r-2 pointer-events-none" style={{ borderColor: primaryColor }} />
-        </>
-      )}
-
-      {/* Optional Central Watermark */}
-      {design.showWatermark && (
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-[0.04] select-none">
-          <div
-            className="text-[120px] sm:text-[160px] font-black tracking-widest font-sans uppercase text-center px-6"
-            style={{ color: primaryColor }}
-          >
-            {design.watermarkText || 'SUS'}
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================
-          1. INSTITUTIONAL TOP HEADER + OPTIONAL BANNER STRIP
-          ======================================================== */}
-      <div className="relative z-10 border-b border-stone-200/90 pb-2.5 space-y-2">
-        {safeBannerUrl && (
-          <div className="w-full max-h-10 sm:max-h-12 overflow-hidden rounded-lg border border-stone-200/80 bg-white/70 flex items-center justify-center">
-            <img
-              src={safeBannerUrl}
-              alt="Banner Institucional do Certificado"
-              className="w-full h-10 sm:h-12 object-cover"
+        {/* Fallback vector accents for Classic or Modern Clean themes */}
+        {isClassic && (
+          <>
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                inset: '14px',
+                border: `2px solid ${accentColor}`,
+                borderRadius: '8px',
+                pointerEvents: 'none',
+                zIndex: 0
+              }}
             />
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                inset: '20px',
+                border: `1px solid ${primaryColor}`,
+                opacity: 0.25,
+                borderRadius: '6px',
+                pointerEvents: 'none',
+                zIndex: 0
+              }}
+            />
+          </>
+        )}
+
+        {isModernClean && (
+          <>
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                top: 0,
+                bottom: 0,
+                left: 0,
+                width: '10px',
+                background: `linear-gradient(180deg, ${primaryColor} 0%, ${secondaryColor} 55%, ${accentColor} 100%)`,
+                pointerEvents: 'none',
+                zIndex: 0
+              }}
+            />
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                top: 0,
+                left: 0,
+                right: 0,
+                height: '5px',
+                background: `linear-gradient(90deg, ${primaryColor} 0%, ${secondaryColor} 60%, ${accentColor} 100%)`,
+                pointerEvents: 'none',
+                zIndex: 0
+              }}
+            />
+          </>
+        )}
+
+        {/* Optional Inner Decorative Frame on Watercolor theme when borderStyle is double/classic */}
+        {isRapsWaves && design.borderStyle !== 'minimal' && (
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: '12px',
+              border:
+                design.borderStyle === 'double'
+                  ? `2px solid ${accentColor}`
+                  : `1px solid ${primaryColor}`,
+              opacity: design.borderStyle === 'double' ? 0.55 : 0.22,
+              borderRadius: '10px',
+              pointerEvents: 'none',
+              zIndex: 1
+            }}
+          />
+        )}
+
+        {/* Optional Watermark */}
+        {design.showWatermark && (
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              pointerEvents: 'none',
+              zIndex: 1,
+              opacity: 0.035
+            }}
+          >
+            <span
+              style={{
+                fontSize: '170px',
+                fontWeight: 900,
+                letterSpacing: '0.18em',
+                textTransform: 'uppercase',
+                color: primaryColor
+              }}
+            >
+              {design.watermarkText || 'SUS'}
+            </span>
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            {/* Logo Oficial do SUS */}
+        {/* Optional Bottom Vector Waves when Classic/Modern theme has showBottomWaves enabled */}
+        {!isRapsWaves && design.showBottomWaves && (
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: '54px',
+              pointerEvents: 'none',
+              zIndex: 1,
+              lineHeight: 0
+            }}
+          >
+            <svg viewBox="0 0 1200 60" preserveAspectRatio="none" style={{ width: '100%', height: '100%', display: 'block' }}>
+              <path d="M0,26 C240,0 460,54 740,22 C940,0 1090,34 1200,18 L1200,60 L0,60 Z" fill={accentColor} fillOpacity="0.88" />
+              <path d="M0,34 C280,14 520,58 820,30 C1010,12 1120,40 1200,28 L1200,60 L0,60 Z" fill={primaryColor} fillOpacity="0.94" />
+              <path d="M0,45 C320,32 600,56 920,38 C1080,30 1150,48 1200,42 L1200,60 L0,60 Z" fill={secondaryColor} fillOpacity="0.85" />
+            </svg>
+          </div>
+        )}
+
+        {/* ================================================================
+            FOREGROUND CONTENT LAYER (1122 x 794 exact layout)
+            Leaves Top-Right Emblem (x: 840..1085, y: 20..325) &
+            Bottom-Right Carangola Church (x: 895..1122, y: 550..794) clear!
+           ================================================================ */}
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 2,
+            width: '100%',
+            height: '100%',
+            padding: '16px 38px 16px 40px',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'flex-start',
+            gap: '8px'
+          }}
+        >
+          {/* Optional Custom Banner Strip */}
+          {safeBannerUrl && (
             <div
-              className="w-11 h-11 sm:w-13 sm:h-13 rounded-full overflow-hidden bg-white p-0.5 border-2 shadow-xs shrink-0 flex items-center justify-center"
-              style={{ borderColor: accentColor }}
+              style={{
+                width: isRapsWaves ? '780px' : '100%',
+                height: '38px',
+                borderRadius: '8px',
+                overflow: 'hidden',
+                border: '1px solid #d8d1c4',
+                marginBottom: '6px'
+              }}
             >
               <img
-                src="/assets/logo-sus-oficial.jpg"
-                alt="Logo Oficial SUS"
-                className="w-full h-full object-contain rounded-full"
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = '/favicon-192x192.png';
-                }}
+                src={safeBannerUrl}
+                alt="Banner Institucional"
+                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
               />
             </div>
+          )}
 
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className="font-sans font-black text-[10px] sm:text-xs tracking-wider uppercase px-2 py-0.5 rounded text-white shadow-xs"
-                  style={{ backgroundColor: primaryColor }}
+          {/* ---------------------------------------------------------------
+              SECTION 1: INSTITUTIONAL HEADER & POSTER-STYLE EVENT TITLE
+             --------------------------------------------------------------- */}
+          <div style={{ paddingRight: isRapsWaves ? '260px' : '0px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+              {/* Official SUS Emblem (94x94 — crisp & readable on screen and A4 print) */}
+              <div
+                style={{
+                  width: '94px',
+                  height: '94px',
+                  borderRadius: '50%',
+                  backgroundColor: '#ffffff',
+                  border: '1.5px solid rgba(14, 123, 134, 0.28)',
+                  boxShadow: '0 3px 10px rgba(8, 53, 67, 0.09)',
+                  padding: '0px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  overflow: 'hidden',
+                  flexShrink: 0
+                }}
+              >
+                <img
+                  src="/assets/logo-sus-oficial.jpg"
+                  alt="SUS - Sistema Único de Saúde"
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    transform: 'scale(1.04)',
+                    display: 'block'
+                  }}
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).src = '/favicon-192x192.png';
+                  }}
+                />
+              </div>
+
+              <div style={{ flex: 1, minWidth: 0 }}>
+                {/* Top Authority Bar + Registry Pill */}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                    marginBottom: '6px'
+                  }}
                 >
-                  SUS Brasil
-                </span>
-                <span className="text-[9px] sm:text-[10px] font-mono font-bold tracking-wider uppercase text-stone-600">
-                  {design.institutionTopLine || 'Estado de Minas Gerais'}
-                </span>
-              </div>
-              <div className="text-xs sm:text-sm font-extrabold tracking-tight mt-0.5" style={{ color: primaryColor }}>
-                {design.institutionName || 'PREFEITURA MUNICIPAL DE CARANGOLA · SECRETARIA MUNICIPAL DE SAÚDE'}
-              </div>
-              <div className="text-[9.5px] sm:text-[10.5px] text-stone-600 font-sans font-medium">
-                {design.institutionSub || 'UEMG Carangola · Rede de Atenção Psicossocial (RAPS) Microrregional'}
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontSize: '10.5px',
+                        fontWeight: 700,
+                        letterSpacing: '0.05em',
+                        textTransform: 'uppercase',
+                        color: '#334155',
+                        marginBottom: '2px'
+                      }}
+                    >
+                      {design.institutionTopLine}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: '12.5px',
+                        fontWeight: 800,
+                        color: primaryColor,
+                        lineHeight: 1.18
+                      }}
+                    >
+                      {design.institutionName}
+                    </div>
+                    <div style={{ fontSize: '10.5px', color: '#334155', fontWeight: 600 }}>
+                      {design.institutionSub}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Event Title Block (matching the official poster hierarchy + orange swoosh) */}
+                <div>
+                  <div
+                    style={{
+                      fontSize: '21.5px',
+                      fontWeight: 900,
+                      lineHeight: 1.08,
+                      letterSpacing: '-0.02em',
+                      color: primaryColor
+                    }}
+                  >
+                    <span>{config.editionTitle || '1º Simpósio de Saúde Mental'}</span>{' '}
+                    <span style={{ color: secondaryColor, fontWeight: 800 }}>
+                      {config.regionTitle || 'da Microrregião de Carangola'}
+                    </span>
+                  </div>
+                  {/* Signature orange curved swoosh from the poster */}
+                  <svg
+                    viewBox="0 0 460 18"
+                    preserveAspectRatio="none"
+                    style={{ width: '440px', height: '11px', display: 'block', marginTop: '3px' }}
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M2,13 C125,3 295,12 456,2 C335,17 155,14 2,13 Z"
+                      fill={accentColor}
+                    />
+                  </svg>
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Security Registration Chip */}
-          <div className="hidden sm:flex flex-col items-end gap-1 shrink-0 font-sans">
-            <div className="inline-flex items-center gap-1.5 bg-stone-50 border border-stone-200 px-3 py-1 rounded-full shadow-2xs">
-              <FileCheck2 className="w-3.5 h-3.5" style={{ color: accentColor }} />
-              <span className="text-[9.5px] font-mono font-bold" style={{ color: primaryColor }}>
-                REGISTRO: {attendee.code}
-              </span>
-            </div>
-            <span className="text-[8.5px] font-mono text-stone-500">
-              Livro RAPS-2026 · Fl. {attendee.code.replace(/\D/g, '') || '01'}
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* ========================================================
-          2. DIPLOMA MAIN HEADING & PARTICIPANT
-          ======================================================== */}
-      <div className="relative z-10 text-center my-auto py-1.5">
-        {design.badgeLabel && design.badgeLabel.trim() !== '' && (
-          <div className="mb-1">
-            <span
-              className="inline-block font-sans text-[9px] sm:text-[10px] font-extrabold uppercase tracking-widest px-2.5 py-0.5 rounded-full text-white"
-              style={{ backgroundColor: secondaryColor }}
+          {/* ---------------------------------------------------------------
+              SECTION 2: MAIN CERTIFICATE DECLARATION & PARTICIPANT NAME
+             --------------------------------------------------------------- */}
+          <div style={{ marginTop: '2px' }}>
+            {/* Centered Commanding CERTIFICADO Heading (clearly larger than participant name) */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '14px',
+                marginBottom: '6px',
+                textAlign: 'center'
+              }}
             >
-              {design.badgeLabel}
-            </span>
-          </div>
-        )}
-
-        <div className="flex items-center justify-center gap-3 sm:gap-6 my-1">
-          <div className="h-0.5 w-12 sm:w-20 rounded" style={{ backgroundColor: accentColor }} />
-          <h1
-            className={`text-2xl sm:text-4xl md:text-[40px] font-black tracking-[0.18em] uppercase ${
-              isSerif ? 'font-serif' : 'font-sans'
-            }`}
-            style={{ color: primaryColor }}
-          >
-            {design.mainTitle || 'CERTIFICADO'}
-          </h1>
-          <div className="h-0.5 w-12 sm:w-20 rounded" style={{ backgroundColor: accentColor }} />
-        </div>
-
-        <div className="text-[10.5px] sm:text-xs text-stone-500 uppercase tracking-widest font-mono font-medium mt-0.5">
-          {design.preNameText || 'Certificamos formalmente que'}
-        </div>
-
-        {/* Recipient Full Name */}
-        <div className="my-1 sm:my-1.5">
-          <span
-            className="text-xl sm:text-3xl md:text-[30px] font-black tracking-tight inline-block border-b-2 px-4 pb-0.5"
-            style={{ color: primaryColor, borderColor: accentColor }}
-          >
-            {attendee.fullName.toUpperCase()}
-          </span>
-        </div>
-
-        {/* Recipient Metadata Badges */}
-        <div className="flex flex-wrap items-center justify-center gap-2 my-1.5 text-[10px] sm:text-xs font-sans">
-          <span className="bg-stone-50 border border-stone-200 px-2.5 py-0.5 rounded-md font-mono text-stone-800">
-            {hasValidCpf ? 'CPF' : 'Identificação'}: <strong>{displayCpf}</strong>
-          </span>
-          <span className="bg-stone-50 border border-stone-200 px-2.5 py-0.5 rounded-md text-stone-800">
-            Função: <strong>{attendee.professionalRole}</strong>
-          </span>
-          <span className="bg-stone-50 border border-stone-200 px-2.5 py-0.5 rounded-md text-stone-800">
-            Município: <strong>{attendee.city} - MG</strong>
-          </span>
-          <span className="bg-emerald-50 border border-emerald-300 text-emerald-900 px-2.5 py-0.5 rounded-md font-mono font-bold">
-            Inscrição: {attendee.code}
-          </span>
-        </div>
-
-        {/* Formal Certification Text */}
-        <p className="text-stone-700 text-xs sm:text-[12.5px] md:text-[13px] leading-relaxed max-w-4xl mx-auto px-4 text-justify sm:text-center font-sans font-normal">
-          {bodyText}
-        </p>
-
-        {design.footerQuote && design.footerQuote.trim() !== '' && (
-          <p className="mt-1.5 text-[10.5px] sm:text-xs italic font-medium" style={{ color: secondaryColor }}>
-            “{design.footerQuote}”
-          </p>
-        )}
-
-        {/* Thematic Axes Ribbon (toggled by showThematicAxes) */}
-        {design.showThematicAxes && (
-          <div className="mt-2.5 max-w-4xl mx-auto font-sans">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-left">
-              <div className="bg-stone-50/90 border border-stone-200 p-2 rounded-lg flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: secondaryColor }} />
-                <div className="min-w-0">
-                  <span className="text-[9px] font-mono font-bold uppercase block" style={{ color: secondaryColor }}>
-                    Eixo Temático 1
-                  </span>
-                  <span className="text-[10px] font-bold text-stone-800 truncate block">
-                    Fluxograma da RAPS (Atenção Básica e CAPS)
-                  </span>
-                </div>
-              </div>
-
-              <div className="bg-stone-50/90 border border-stone-200 p-2 rounded-lg flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: accentColor }} />
-                <div className="min-w-0">
-                  <span className="text-[9px] font-mono font-bold uppercase block" style={{ color: accentColor }}>
-                    Eixo Temático 2
-                  </span>
-                  <span className="text-[10px] font-bold text-stone-800 truncate block">
-                    Hospital Geral, Leitos e Urgências
-                  </span>
-                </div>
-              </div>
-
-              <div className="bg-stone-50/90 border border-stone-200 p-2 rounded-lg flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: primaryColor }} />
-                <div className="min-w-0">
-                  <span className="text-[9px] font-mono font-bold uppercase block" style={{ color: primaryColor }}>
-                    Eixo Temático 3
-                  </span>
-                  <span className="text-[10px] font-bold text-stone-800 truncate block">
-                    Judicialização & Cuidado em Liberdade
-                  </span>
-                </div>
-              </div>
+              <h1
+                style={{
+                  margin: 0,
+                  fontSize: '50px',
+                  fontWeight: 900,
+                  letterSpacing: '0.15em',
+                  textTransform: 'uppercase',
+                  color: primaryColor,
+                  lineHeight: 0.98
+                }}
+              >
+                {design.mainTitle || 'CERTIFICADO'}
+              </h1>
+              {visibleBadgeLabel !== '' && (
+                <span
+                  style={{
+                    backgroundColor: '#084955',
+                    color: '#ffffff',
+                    fontSize: '10.5px',
+                    fontWeight: 800,
+                    letterSpacing: '0.07em',
+                    textTransform: 'uppercase',
+                    padding: '4.5px 13px',
+                    borderRadius: '999px'
+                  }}
+                >
+                  {visibleBadgeLabel}
+                </span>
+              )}
             </div>
-          </div>
-        )}
-      </div>
 
-      {/* ========================================================
-          3. FOOTER: EVENT INFO, SIGNATURES, QR CODE & OPTIONAL WAVES
-          ======================================================== */}
-      <div className="relative z-10 pt-2.5 border-t border-stone-200/90 font-sans">
-        {/* Compact Event Pills */}
-        <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-6 mb-2.5 text-[10px] sm:text-[11px] text-stone-700 font-semibold">
-          <div className="flex items-center gap-1.5">
-            <Calendar className="w-3.5 h-3.5" style={{ color: accentColor }} />
-            <span>{config.eventFullDate || '08 de Dezembro de 2026'}</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5" style={{ color: secondaryColor }} />
-            <span>{config.eventHours || '07h30 às 16h30'}</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <MapPin className="w-3.5 h-3.5" style={{ color: primaryColor }} />
-            <span>{config.locationName || 'Auditório da UEMG Carangola'}</span>
-          </div>
-          <div className="flex items-center gap-1.5 bg-amber-50 text-amber-900 px-2 py-0.5 rounded border border-amber-200 font-bold">
-            <Award className="w-3.5 h-3.5 text-amber-700" />
-            <span>Carga Horária: {config.certificateWorkload || 8} Horas</span>
-          </div>
-        </div>
+            <div style={{ paddingRight: isRapsWaves ? '245px' : '0px' }}>
+              <div
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.11em',
+                  color: secondaryColor,
+                  marginBottom: '3px'
+                }}
+              >
+                {design.preNameText || 'Certificamos formalmente que'}
+              </div>
 
-        {/* Signatures & Optional Digital Authentication */}
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end">
-          <div className={`${design.showQrValidation ? 'sm:col-span-8' : 'sm:col-span-12'} grid grid-cols-2 gap-4 text-center`}>
-            {/* Signature 1 */}
-            <div className="bg-stone-50/70 p-2 rounded-xl border border-stone-200/80">
-              <div className="h-6 flex items-center justify-center">
-                <span className="font-serif italic font-bold text-stone-700 text-xs sm:text-sm">
-                  {design.signature1Name || 'Amanda Silveira Abreu'}
+              {/* Participant Name Highlight (balanced & clearly subordinate to CERTIFICADO) */}
+              <div style={{ marginBottom: '8px' }}>
+                <div
+                  style={{
+                    display: 'inline-block',
+                    fontSize: attendee.fullName.length > 36 ? '21px' : '25px',
+                    fontWeight: 800,
+                    color: primaryColor,
+                    letterSpacing: '-0.01em',
+                    lineHeight: 1.12,
+                    paddingBottom: '3px',
+                    borderBottom: `3px solid ${accentColor}`
+                  }}
+                >
+                  {attendee.fullName.toUpperCase()}
+                </div>
+              </div>
+
+              {/* Participant Metadata Chips */}
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: '8px',
+                  marginBottom: '9px'
+                }}
+              >
+                {hasValidCpf && (
+                  <span
+                    style={{
+                      backgroundColor: 'rgba(255, 255, 255, 0.92)',
+                      border: '1px solid #d8d1c4',
+                      borderRadius: '6px',
+                      padding: '3.5px 10px',
+                      fontSize: '12px',
+                      color: '#1e293b'
+                    }}
+                  >
+                    CPF:{' '}
+                    <strong style={{ color: primaryColor, fontFamily: '"Courier New", Courier, monospace' }}>
+                      {displayCpf}
+                    </strong>
+                  </span>
+                )}
+                <span
+                  style={{
+                    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+                    border: '1px solid #d8d1c4',
+                    borderRadius: '6px',
+                    padding: '3.5px 10px',
+                    fontSize: '12px',
+                    color: '#1e293b'
+                  }}
+                >
+                  Profissão: <strong style={{ color: primaryColor }}>{attendee.professionalRole}</strong>
+                </span>
+                <span
+                  style={{
+                    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+                    border: '1px solid #d8d1c4',
+                    borderRadius: '6px',
+                    padding: '3.5px 10px',
+                    fontSize: '12px',
+                    color: '#1e293b'
+                  }}
+                >
+                  Município: <strong style={{ color: primaryColor }}>{attendee.city} - MG</strong>
                 </span>
               </div>
-              <div className="w-32 sm:w-40 h-0.5 bg-stone-400 mx-auto mb-1" />
-              <div className="text-[10.5px] sm:text-xs font-extrabold leading-tight" style={{ color: primaryColor }}>
-                {design.signature1Role || 'Coordenação de Saúde Mental'}
-              </div>
-              <div className="text-[9px] text-stone-600 font-medium">
-                {design.signature1Org || 'Rede de Atenção Psicossocial · Carangola/MG'}
-              </div>
-            </div>
 
-            {/* Signature 2 */}
-            <div className="bg-stone-50/70 p-2 rounded-xl border border-stone-200/80">
-              <div className="h-6 flex items-center justify-center">
-                <span className="font-serif italic font-bold text-stone-700 text-xs sm:text-sm">
-                  {design.signature2Name || 'Gisella Loiola Consensa'}
-                </span>
-              </div>
-              <div className="w-32 sm:w-40 h-0.5 bg-stone-400 mx-auto mb-1" />
-              <div className="text-[10.5px] sm:text-xs font-extrabold leading-tight" style={{ color: primaryColor }}>
-                {design.signature2Role || 'Secretária Municipal de Saúde'}
-              </div>
-              <div className="text-[9px] text-stone-600 font-medium">
-                {design.signature2Org || 'Gestão Microrregional SUS / Minas Gerais'}
+              {/* Formal Text Block with the poster's iconic left teal vertical accent bar */}
+              <div
+                style={{
+                  borderLeft: `4px solid ${secondaryColor}`,
+                  paddingLeft: '15px',
+                  marginBottom: design.footerQuote ? '2px' : '0px'
+                }}
+              >
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: '14.5px',
+                    lineHeight: 1.44,
+                    color: '#0f172a',
+                    fontWeight: 500
+                  }}
+                >
+                  {bodyText}
+                </p>
+                {design.footerQuote && design.footerQuote.trim() !== '' && (
+                  <p
+                    style={{
+                      margin: '4px 0 0 0',
+                      fontSize: '12.5px',
+                      fontStyle: 'italic',
+                      fontWeight: 600,
+                      color: secondaryColor
+                    }}
+                  >
+                    “{design.footerQuote}”
+                  </p>
+                )}
               </div>
             </div>
           </div>
 
-          {design.showQrValidation && (
-            <div className="sm:col-span-4 bg-stone-50 p-2 rounded-xl border border-stone-200 shadow-2xs flex items-center gap-2.5">
-              <div className="p-1 rounded-lg bg-white border border-stone-200 shrink-0">
-                <QrCode className="w-9 h-9 sm:w-10 sm:h-10" style={{ color: primaryColor }} />
-              </div>
-              <div className="text-[9px] leading-tight min-w-0">
-                <div className="font-bold flex items-center gap-1" style={{ color: primaryColor }}>
-                  <CheckCircle className="w-3 h-3 text-emerald-600" />
-                  <span>Autenticação Digital SUS</span>
+          {/* ---------------------------------------------------------------
+              SECTION 3: EIXOS TEMÁTICOS (Centered cleanly on open canvas)
+             --------------------------------------------------------------- */}
+          {design.showThematicAxes && (
+            <div
+              style={{
+                width: '100%',
+                maxWidth: '880px',
+                margin: '12px auto 0 auto'
+              }}
+            >
+              <div
+                style={{
+                  position: 'relative',
+                  backgroundColor: 'rgba(255, 255, 255, 0.90)',
+                  border: '1px solid #d9d1c3',
+                  borderRadius: '14px',
+                  padding: '17px 22px 12px 22px'
+                }}
+              >
+                <div
+                  style={{
+                    position: 'absolute',
+                    top: '-11px',
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    backgroundColor: '#084955',
+                    color: '#ffffff',
+                    fontSize: '11px',
+                    fontWeight: 800,
+                    letterSpacing: '0.07em',
+                    textTransform: 'uppercase',
+                    padding: '3px 16px',
+                    borderRadius: '999px',
+                    whiteSpace: 'nowrap'
+                  }}
+                >
+                  Eixos Temáticos
                 </div>
-                <div className="font-mono font-bold text-stone-800 text-[8px] mt-0.5 truncate bg-white px-1.5 py-0.5 rounded border border-stone-200">
-                  {certHash}
-                </div>
-                <div className="text-[8px] text-stone-500 mt-0.5">
-                  Conforme Lei 10.216/2001 e normas do SUS
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, 1fr)',
+                    gap: '16px',
+                    alignItems: 'center'
+                  }}
+                >
+                  {/* Eixo 1 */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '9px' }}>
+                    <div
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        borderRadius: '50%',
+                        backgroundColor: '#e2f3f4',
+                        border: '1px solid #b5e1e4',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0
+                      }}
+                    >
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#084955" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                        <rect x="9" y="3" width="6" height="4" rx="1" />
+                        <rect x="3" y="16" width="6" height="4" rx="1" />
+                        <rect x="15" y="16" width="6" height="4" rx="1" />
+                        <path d="M12 7v4M6 16v-3a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3" />
+                      </svg>
+                    </div>
+                    <div style={{ borderLeft: '1.5px solid #cbd5e1', paddingLeft: '9px', lineHeight: 1.2 }}>
+                      <div style={{ fontSize: '10px', fontWeight: 800, color: secondaryColor, textTransform: 'uppercase' }}>
+                        Eixo 1
+                      </div>
+                      <div style={{ fontSize: '12.5px', fontWeight: 800, color: primaryColor }}>
+                        Fluxograma da RAPS
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Eixo 2 */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '9px' }}>
+                    <div
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        borderRadius: '50%',
+                        backgroundColor: '#fdebd9',
+                        border: '1px solid #f7cfa6',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0
+                      }}
+                    >
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#b45309" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M3 21h18M5 21V7l7-4 7 4v14M12 9v6M9 12h6" />
+                      </svg>
+                    </div>
+                    <div style={{ borderLeft: '1.5px solid #cbd5e1', paddingLeft: '9px', lineHeight: 1.2 }}>
+                      <div style={{ fontSize: '10px', fontWeight: 800, color: accentColor, textTransform: 'uppercase' }}>
+                        Eixo 2
+                      </div>
+                      <div style={{ fontSize: '12.5px', fontWeight: 800, color: primaryColor }}>
+                        Hospital Geral &amp; Leitos
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Eixo 3 */}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '9px' }}>
+                    <div
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        borderRadius: '50%',
+                        backgroundColor: '#ede8f5',
+                        border: '1px solid #d5c8eb',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0
+                      }}
+                    >
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#4c3575" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M12 3v18M5 7h14M6 7l-2.5 6a3 3 0 0 0 5 0L6 7zM18 7l-2.5 6a3 3 0 0 0 5 0L18 7zM8 21h8" />
+                      </svg>
+                    </div>
+                    <div style={{ borderLeft: '1.5px solid #cbd5e1', paddingLeft: '9px', lineHeight: 1.2 }}>
+                      <div style={{ fontSize: '10px', fontWeight: 800, color: '#5a3e85', textTransform: 'uppercase' }}>
+                        Eixo 3
+                      </div>
+                      <div style={{ fontSize: '12.5px', fontWeight: 800, color: primaryColor }}>
+                        Judicialização &amp; Liberdade
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
           )}
-        </div>
 
-        {design.showBottomWaves && (
-          <div className="mt-2 overflow-hidden rounded-md opacity-85" aria-hidden="true">
-            <svg viewBox="0 0 1200 28" preserveAspectRatio="none" className="w-full h-3.5 block">
-              <path
-                d="M0,18 C220,4 420,28 640,14 C860,0 1040,24 1200,10 L1200,28 L0,28 Z"
-                fill={primaryColor}
-                fillOpacity="0.85"
-              />
-              <path
-                d="M0,22 C260,10 520,28 780,16 C980,8 1100,22 1200,16 L1200,28 L0,28 Z"
-                fill={secondaryColor}
-                fillOpacity="0.7"
-              />
-              <path
-                d="M0,25 C340,18 620,28 920,20 C1080,16 1150,24 1200,22 L1200,28 L0,28 Z"
-                fill={accentColor}
-                fillOpacity="0.8"
-              />
-            </svg>
+          {/* ---------------------------------------------------------------
+              SECTION 4: THREE OFFICIAL SIGNATURES (Lower, large & legible, clear of bottom artwork)
+              Clean empty signature zone above each line for transparent handwritten signatures
+             --------------------------------------------------------------- */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'flex-start',
+              justifyContent: 'space-between',
+              gap: '18px',
+              width: '100%',
+              maxWidth: isRapsWaves ? '775px' : '100%',
+              marginTop: '20px'
+            }}
+          >
+            {[
+              { name: sig1Name, role: sig1Role, org: sig1Org, img: sig1Img },
+              { name: sig2Name, role: sig2Role, org: sig2Org, img: sig2Img },
+              { name: sig3Name, role: sig3Role, org: sig3Org, img: sig3Img }
+            ].map((signer, idx) => (
+              <div key={idx} style={{ flex: '1 1 33.33%', minWidth: 0, textAlign: 'center' }}>
+                <div
+                  style={{
+                    height: '54px',
+                    display: 'flex',
+                    alignItems: 'flex-end',
+                    justifyContent: 'center',
+                    paddingBottom: '2px',
+                    position: 'relative',
+                    zIndex: 2
+                  }}
+                >
+                  {signer.img ? (
+                    <img
+                      src={signer.img}
+                      alt={`Assinatura de ${signer.name}`}
+                      style={{
+                        maxHeight: '56px',
+                        maxWidth: '225px',
+                        objectFit: 'contain',
+                        display: 'block',
+                        mixBlendMode: 'multiply',
+                        marginBottom: '-4px'
+                      }}
+                    />
+                  ) : null}
+                </div>
+                <div
+                  style={{
+                    width: '100%',
+                    maxWidth: '235px',
+                    height: '1.8px',
+                    backgroundColor: primaryColor,
+                    margin: '0 auto 6px auto',
+                    opacity: 0.85,
+                    position: 'relative',
+                    zIndex: 1
+                  }}
+                />
+                <div style={{ fontSize: '13px', fontWeight: 800, color: primaryColor, lineHeight: 1.2 }}>
+                  {signer.name}
+                </div>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: secondaryColor, lineHeight: 1.22, marginTop: '2px' }}>
+                  {signer.role}
+                </div>
+                <div style={{ fontSize: '9.8px', fontWeight: 600, color: '#334155', lineHeight: 1.2, marginTop: '1.5px' }}>
+                  {signer.org}
+                </div>
+              </div>
+            ))}
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

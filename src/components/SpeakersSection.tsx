@@ -242,6 +242,12 @@ export const SpeakersSection: React.FC<SpeakersSectionProps> = ({ speakers, conf
 
                     {/* Session Info Badges (Exatamente como no Painel do Gestor) */}
                     <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
+                      {speaker.sessionGroup !== 'abertura' &&
+                        speaker.sessionLabel.toLowerCase().includes('abertura') && (
+                          <span className="inline-flex items-center px-2.5 py-0.5 text-[11px] font-bold rounded-lg border bg-teal-50 text-teal-800 border-teal-200">
+                            Mesa de Abertura
+                          </span>
+                        )}
                       <span className={`inline-flex items-center px-2.5 py-0.5 text-[11px] font-bold rounded-lg border ${badge.bg}`}>
                         {badge.label}
                       </span>

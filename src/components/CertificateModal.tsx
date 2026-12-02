@@ -18,7 +18,11 @@ import {
   getCertificateDesign,
   CERTIFICATE_RELEASE_LABEL
 } from '../utils/helpers.ts';
-import { openCertificatePrintWindow, downloadCertificateHTML } from '../utils/certificatePdfGenerator.ts';
+import {
+  openCertificatePrintWindow,
+  downloadCertificateHTML,
+  exportCertificateToRealPdf
+} from '../utils/certificatePdfGenerator.ts';
 import { fetchCertificatePermissionByCode, CertificatePermissionRecord } from '../services/firebaseDb.ts';
 import { CertificateSheet } from './CertificateSheet.tsx';
 
@@ -74,6 +78,18 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
     certificateDownloadCount: perm.certificateDownloadCount
   });
 
+  const extractParticipantCode = (rawInput: string): string => {
+    const trimmed = rawInput.trim();
+    if (!trimmed) return '';
+    // Suporta link colado (#certificado?code=CAR-SM-...) ou texto colado do WhatsApp ("Código: CAR-SM-123456")
+    const carMatch = trimmed.match(/CAR[\s\-_]*SM[\s\-_]*[A-Z0-9_-]{2,24}/i);
+    if (carMatch) {
+      return carMatch[0].toUpperCase().replace(/\s+/g, '-').replace(/--+/g, '-');
+    }
+    const stripped = trimmed.replace(/^#/, '').replace(/\s+/g, '');
+    return /^[a-zA-Z0-9_-]{3,32}$/.test(stripped) ? stripped.toUpperCase() : '';
+  };
+
   const performLookup = async (rawQuery: string) => {
     const trimmed = rawQuery.trim();
     if (!trimmed) return;
@@ -81,12 +97,15 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
     setLivePermission(null);
     const cleanQuery = trimmed.replace(/\D/g, '');
     const cleanSearchStr = trimmed.toLowerCase();
-    const looksLikeParticipantCode = trimmed.length >= 3 && /^[a-zA-Z0-9_-]+$/.test(trimmed);
+    const extractedCode = extractParticipantCode(trimmed);
+    const looksLikeParticipantCode = extractedCode.length >= 3;
 
     if (allowManagerAccess) {
       const localAttendee = registrations.find((reg) => {
         const regCpfClean = (reg.cpf || '').replace(/\D/g, '');
-        const regCodeMatch = reg.code.toLowerCase() === cleanSearchStr;
+        const regCodeMatch =
+          reg.code.toLowerCase() === cleanSearchStr ||
+          (looksLikeParticipantCode && reg.code.toUpperCase() === extractedCode);
         const regCpfMatch = cleanQuery.length >= 3 && regCpfClean.includes(cleanQuery);
         const regNameMatch = reg.fullName.toLowerCase().includes(cleanSearchStr);
         return regCodeMatch || regCpfMatch || regNameMatch;
@@ -102,7 +121,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
     if (looksLikeParticipantCode) {
       setIsCheckingDbPermission(true);
       try {
-        const perm = await fetchCertificatePermissionByCode(trimmed);
+        const perm = await fetchCertificatePermissionByCode(extractedCode);
         if (perm) {
           setLivePermission(perm);
           setFoundAttendee(buildRemoteAttendeeFromPermission(perm));
@@ -116,7 +135,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
 
       if (!allowManagerAccess) {
         const localByExactCode = registrations.find(
-          (reg) => reg.code.toLowerCase() === cleanSearchStr
+          (reg) => reg.code.toUpperCase() === extractedCode
         );
         if (localByExactCode) {
           setFoundAttendee(localByExactCode);
@@ -227,56 +246,11 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
   const handleDownload = async () => {
     if (!foundAttendee || isGeneratingPdf || !canRenderPrintableCertificate) return;
 
-    const certElement = document.getElementById('certificado-oficial-impressao');
-    if (!certElement) {
-      downloadCertificateHTML(foundAttendee, config);
-      if (canRecordDownloadNow) {
-        onRecordDownload?.(foundAttendee, 'pdf');
-      }
-      setDownloaded(true);
-      setTimeout(() => setDownloaded(false), 4000);
-      return;
-    }
-
     try {
       setIsGeneratingPdf(true);
-      setActionStatus('Renderizando certificado em arquivo PDF de alta definição...');
+      setActionStatus('Gerando certificado em arquivo PDF A4 paisagem de alta definição...');
 
-      const cleanName = foundAttendee.fullName
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/[^a-z0-9]/g, '_');
-
-      const filename = `certificado_sus_${cleanName}_${foundAttendee.code}.pdf`;
-      const activeDesign = getCertificateDesign(config);
-
-      const options = {
-        margin: [0, 0, 0, 0],
-        filename,
-        image: { type: 'jpeg', quality: 0.98 },
-        html2canvas: {
-          scale: 2,
-          useCORS: true,
-          logging: false,
-          letterRendering: true,
-          backgroundColor: activeDesign.backgroundColor || '#ffffff',
-          scrollY: 0,
-          scrollX: 0,
-          windowWidth: 1122, // 297mm @ 96 DPI
-          windowHeight: 794  // 210mm @ 96 DPI
-        },
-        jsPDF: {
-          unit: 'mm',
-          format: 'a4',
-          orientation: 'landscape'
-        },
-        pagebreak: { mode: ['avoid-all', 'css'] }
-      };
-
-      const html2pdfModule = await import('html2pdf.js');
-      const html2pdfLib = (html2pdfModule as any).default || html2pdfModule;
-      await html2pdfLib().set(options).from(certElement).save();
+      const filename = await exportCertificateToRealPdf(foundAttendee, config);
 
       if (canRecordDownloadNow) {
         onRecordDownload?.(foundAttendee, 'pdf');
@@ -288,17 +262,20 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
         setActionStatus('');
       }, 5000);
     } catch (err) {
-      console.warn('html2pdf falhou, utilizando gerador oficial de contingência:', err);
-      downloadCertificateHTML(foundAttendee, config);
+      console.warn('exportCertificateToRealPdf falhou, abrindo janela oficial de impressão/PDF:', err);
+      const opened = openCertificatePrintWindow(foundAttendee, config);
+      if (!opened) {
+        downloadCertificateHTML(foundAttendee, config);
+      }
       if (canRecordDownloadNow) {
         onRecordDownload?.(foundAttendee, 'pdf');
       }
       setDownloaded(true);
-      setActionStatus('Arquivo oficial do certificado baixado com sucesso!');
+      setActionStatus('Janela oficial de impressão/PDF aberta com sucesso!');
       setTimeout(() => {
         setDownloaded(false);
         setActionStatus('');
-      }, 4000);
+      }, 4500);
     } finally {
       setIsGeneratingPdf(false);
     }
@@ -337,6 +314,7 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
             height: 210mm !important;
             max-width: 297mm !important;
             max-height: 210mm !important;
+            transform: none !important;
             margin: 0 !important;
             box-sizing: border-box !important;
             border-radius: 0 !important;

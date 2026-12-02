@@ -5788,7 +5788,10 @@ async function runTests() {
     assert(
       !xssHtml.includes(xssPayload) &&
         xssHtml.includes('&lt;script&gt;alert(1)&lt;/script&gt;') &&
-        xssHtml.includes('Autenticação Digital SUS') &&
+        !xssHtml.includes('Autenticação Digital SUS') &&
+        !xssHtml.includes('Livro RAPS') &&
+        !xssHtml.includes('Inscrição:') &&
+        xssHtml.includes('Profissão:') &&
         xssHtml.includes('banner-oficial-simposio-saude-mental-carangola.jpg') &&
         !xssHtml.includes('<div class="bottom-waves-strip">') &&
         formattedBody.includes('8 (oito) horas') &&
@@ -5802,6 +5805,49 @@ async function runTests() {
         certSheetSrc.includes('design.fontFamily') &&
         certSheetSrc.includes('design.borderStyle'),
       '18.5 generateCertificateHTML e CertificateSheet refletem todos os controles de design e escapam payloads XSS',
+      suite18
+    );
+
+    // 18.7: Regressão — Dupla Trava (Opção 2), Botão Único Check-in, Paginação e Certificado 3 Assinaturas
+    const sigProcSrc = fs.readFileSync(path.join(process.cwd(), 'src/utils/signatureProcessor.ts'), 'utf-8');
+    const defaultCertHtml = generateCertificateHTML(
+      {
+        id: 'reg-cert-default',
+        code: 'CAR-SM-887766',
+        fullName: 'Maria Clara Oliveira',
+        cpf: '12345678900',
+        email: 'maria@carangola.mg.gov.br',
+        phone: '(32) 99999-0000',
+        city: 'Carangola',
+        institution: 'RAPS',
+        professionalRole: 'Psicóloga',
+        axisInterest: 'Eixo 1',
+        status: 'presente',
+        registeredAt: '2026-12-01T10:00:00.000Z',
+        checkedInAt: '2026-12-08T08:00:00.000Z',
+        certificateIssued: true
+      },
+      INITIAL_EVENT_CONFIG
+    );
+    const certCaptureSlice = defaultCertHtml.slice(defaultCertHtml.indexOf('id="cert-sheet-capture"'));
+    assert(
+      certCaptureSlice.includes('Gisella Loiola Consensa') &&
+        certCaptureSlice.includes('Christine Vianna') &&
+        certCaptureSlice.includes('Camila Oliveira Carneiro Lima') &&
+        certCaptureSlice.includes('Profissão:') &&
+        !certCaptureSlice.includes('Livro RAPS') &&
+        !certCaptureSlice.includes('REG:') &&
+        !certCaptureSlice.includes('CAR-SM-887766') &&
+        !certCaptureSlice.includes('Inscrição:') &&
+        !certCaptureSlice.includes('Autenticação Digital SUS') &&
+        sigProcSrc.includes('renderPdfSignatureToCanvas') &&
+        appSrc.includes('handleLockAllCertificates') &&
+        adminCertMgrSrc.includes('Liberar Todos os Presentes') &&
+        adminCertMgrSrc.includes('Bloquear Todos') &&
+        adminCertMgrSrc.includes('Baixar Teste (PDF)') &&
+        !adminDashSrc.includes('Liberar Certificado') &&
+        adminDashSrc.includes('renderPaginationBar'),
+      '18.7 Dupla Trava (1-clique), Botão Único Check-in, Paginação e Certificado Oficial com 3 Assinaturas + PDF Transparente',
       suite18
     );
 

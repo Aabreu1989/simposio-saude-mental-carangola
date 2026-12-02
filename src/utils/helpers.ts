@@ -2,6 +2,7 @@ import { Registration, EventConfig, DownloadMaterial, SocialPost, PushNotificati
 import { INITIAL_EVENT_CONFIG, INITIAL_CERTIFICATE_DESIGN, INITIAL_BADGE_DESIGN, INITIAL_REGISTRATIONS, INITIAL_MATERIALS, INITIAL_SCHEDULE, THEMATIC_AXES, INITIAL_NOTIFICATIONS, INITIAL_SUBSCRIBERS, INITIAL_EVALUATIONS, DEFAULT_EVENT_HASHTAGS, SPEAKERS_PROFILES } from '../data/initialData.ts';
 import { generateScheduleHTML, openSchedulePDFWindow } from './schedulePdfGenerator.ts';
 import { fetchChunkedMaterialBlobUrl } from '../services/firebaseDb.ts';
+import { sanitizeSignatureImageUrl } from './signatureProcessor.ts';
 
 const STORAGE_KEYS = {
   CONFIG: 'carangola_sm_config',
@@ -182,24 +183,18 @@ export const loadStoredData = () => {
   const loadedConfig = getItem<EventConfig>(STORAGE_KEYS.CONFIG, INITIAL_EVENT_CONFIG);
   if (
     !loadedConfig.locationName ||
-    loadedConfig.locationName !== 'UEMG Carangola' ||
-    !loadedConfig.locationAddress ||
-    loadedConfig.locationAddress.includes('Pedro de Oliveira') ||
-    loadedConfig.eventHours === '8h30 às 16h'
+    loadedConfig.locationName.toLowerCase().includes('a definir') ||
+    loadedConfig.locationName.includes('Pedro de Oliveira')
   ) {
     loadedConfig.locationName = 'UEMG Carangola';
+  }
+  if (!loadedConfig.locationAddress || loadedConfig.locationAddress.includes('Pedro de Oliveira')) {
     loadedConfig.locationAddress = 'Praça Cel. Maximiano, 180 - Centro, Carangola - MG, 36800-000';
+  }
+  if (!loadedConfig.eventHours || loadedConfig.eventHours === '8h30 às 16h') {
     loadedConfig.eventHours = '7h30 às 16h30';
   }
-  const mergedCertDesign: CertificateDesignConfig = {
-    ...INITIAL_CERTIFICATE_DESIGN,
-    ...(loadedConfig.certificateDesign || {})
-  };
-  mergedCertDesign.bannerImageUrl = sanitizeCertificateBannerUrl(mergedCertDesign.bannerImageUrl);
-  if (!mergedCertDesign.bannerImageUrl) {
-    mergedCertDesign.showBannerImage = false;
-  }
-  loadedConfig.certificateDesign = mergedCertDesign;
+  loadedConfig.certificateDesign = getCertificateDesign(loadedConfig);
   loadedConfig.badgeDesign = {
     ...INITIAL_BADGE_DESIGN,
     ...(loadedConfig.badgeDesign || {})
@@ -470,21 +465,38 @@ export const mergeSpeakersWithDefaults = (
       incoming?.sessionGroup === 'mesa-2' ||
       (!incoming?.sessionGroup && current?.sessionGroup === 'mesa-2')
     );
+    const isLegacyThaizRole = official.id === 'spk-thaiz-muniz' && (
+      incoming?.role === 'Médica pós-graduada em Psiquiatria' ||
+      (!incoming?.role && current?.role === 'Médica pós-graduada em Psiquiatria')
+    );
+    const isLegacyChristineWithoutAbertura = official.id === 'spk-christine-vianna' && (
+      !(incoming?.sessionLabel || current?.sessionLabel || '').toLowerCase().includes('abertura')
+    );
+    const isLegacyCamilaSingleTime = official.id === 'spk-camila-lima' && (
+      incoming?.sessionTime === '09:30 – 11:30' ||
+      (!incoming?.sessionTime && current?.sessionTime === '09:30 – 11:30')
+    );
+    const resolvedRole = isLegacyChristineWithoutAbertura || isLegacyThaizRole
+      ? official.role
+      : role;
+    const resolvedInstitution = isLegacyChristineWithoutAbertura
+      ? official.institution
+      : institution;
     const sessionGroup = isLegacyThaizMesa2
       ? official.sessionGroup
       : (incoming?.sessionGroup || current?.sessionGroup || official.sessionGroup);
-    const sessionLabel = isLegacyThaizMesa2
+    const sessionLabel = isLegacyThaizMesa2 || isLegacyChristineWithoutAbertura
       ? official.sessionLabel
       : (incoming?.sessionLabel || current?.sessionLabel || official.sessionLabel);
-    const sessionTime = isLegacyThaizMesa2
+    const sessionTime = isLegacyThaizMesa2 || isLegacyChristineWithoutAbertura || isLegacyCamilaSingleTime
       ? official.sessionTime
       : (incoming?.sessionTime || current?.sessionTime || official.sessionTime);
 
     return {
       ...official,
       name,
-      role,
-      institution,
+      role: resolvedRole,
+      institution: resolvedInstitution,
       sessionGroup,
       sessionLabel,
       sessionTime,
@@ -981,15 +993,58 @@ export const isCertificateAvailableForPublic = (nowMs: number = Date.now()): boo
 };
 
 export const getCertificateDesign = (config: EventConfig): CertificateDesignConfig => {
-  const merged: CertificateDesignConfig = {
-    ...INITIAL_CERTIFICATE_DESIGN,
-    ...(config.certificateDesign || {})
-  };
+  const incoming = config.certificateDesign;
+  const isUntouchedLegacyWhiteDesign = Boolean(
+    incoming &&
+      incoming.backgroundColor === '#ffffff' &&
+      incoming.primaryColor === '#0a3641' &&
+      incoming.borderStyle === 'double' &&
+      incoming.layoutTheme === 'raps_waves' &&
+      incoming.showBottomWaves === false &&
+      (!incoming.badgeLabel || incoming.badgeLabel === '') &&
+      (!incoming.footerQuote || incoming.footerQuote === '')
+  );
+
+  const isLegacyTwoSignatoriesDefault = Boolean(
+    incoming &&
+      !incoming.signature3Name &&
+      (incoming.signature1Name || '').trim() === 'Amanda Silveira Abreu' &&
+      (incoming.signature2Name || '').trim() === 'Gisella Loiola Consensa'
+  );
+
+  const merged: CertificateDesignConfig = isUntouchedLegacyWhiteDesign
+    ? {
+        ...INITIAL_CERTIFICATE_DESIGN,
+        signature1ImageUrl: incoming?.signature2ImageUrl || incoming?.signature1ImageUrl || ''
+      }
+    : {
+        ...INITIAL_CERTIFICATE_DESIGN,
+        ...(incoming || {}),
+        ...(isLegacyTwoSignatoriesDefault
+          ? {
+              signature1Name: INITIAL_CERTIFICATE_DESIGN.signature1Name,
+              signature1Role: INITIAL_CERTIFICATE_DESIGN.signature1Role,
+              signature1Org: INITIAL_CERTIFICATE_DESIGN.signature1Org,
+              signature1ImageUrl: incoming?.signature2ImageUrl || '',
+              signature2Name: INITIAL_CERTIFICATE_DESIGN.signature2Name,
+              signature2Role: INITIAL_CERTIFICATE_DESIGN.signature2Role,
+              signature2Org: INITIAL_CERTIFICATE_DESIGN.signature2Org,
+              signature2ImageUrl: '',
+              signature3Name: INITIAL_CERTIFICATE_DESIGN.signature3Name,
+              signature3Role: INITIAL_CERTIFICATE_DESIGN.signature3Role,
+              signature3Org: INITIAL_CERTIFICATE_DESIGN.signature3Org,
+              signature3ImageUrl: ''
+            }
+          : {})
+      };
 
   merged.bannerImageUrl = sanitizeCertificateBannerUrl(merged.bannerImageUrl);
   if (!merged.bannerImageUrl) {
     merged.showBannerImage = false;
   }
+  merged.signature1ImageUrl = sanitizeSignatureImageUrl(merged.signature1ImageUrl);
+  merged.signature2ImageUrl = sanitizeSignatureImageUrl(merged.signature2ImageUrl);
+  merged.signature3ImageUrl = sanitizeSignatureImageUrl(merged.signature3ImageUrl);
 
   return merged;
 };

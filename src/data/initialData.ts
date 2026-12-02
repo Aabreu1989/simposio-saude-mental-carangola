@@ -4,35 +4,41 @@ export const DEFAULT_EVENT_HASHTAGS =
   '#SaudeMentalCarangola #CuidadoEmLiberdade #SUSMicrorregiao #RAPSCarangola #CarangolaMG';
 
 export const INITIAL_CERTIFICATE_DESIGN: CertificateDesignConfig = {
-  primaryColor: '#0a3641',
+  primaryColor: '#083543',
   accentColor: '#ea7a38',
-  secondaryColor: '#028090',
-  backgroundColor: '#ffffff',
-  borderStyle: 'double',
+  secondaryColor: '#0e7b86',
+  backgroundColor: '#faf7f1',
+  borderStyle: 'minimal',
   layoutTheme: 'raps_waves',
-  fontFamily: 'serif',
+  fontFamily: 'sans',
   institutionTopLine: 'República Federativa do Brasil · Estado de Minas Gerais',
   institutionName: 'PREFEITURA MUNICIPAL DE CARANGOLA · SECRETARIA MUNICIPAL DE SAÚDE',
-  institutionSub: 'UEMG Carangola · Rede de Atenção Psicossocial (RAPS) Microrregional',
+  institutionSub: 'Superintendência de Saúde Mental · Rede de Atenção Psicossocial (RAPS) Microrregional',
   badgeLabel: '',
   mainTitle: 'CERTIFICADO',
   preNameText: 'Certificamos formalmente que',
   bodyTemplate:
     'participou ativamente e com aproveitamento pleno das atividades do {evento}, realizado no dia {data}, das {horario}, nas dependências da {local}, cumprindo carga horária total de {carga_horaria} de conferências magistrais, mesas-redondas e oficinas deliberativas de fortalecimento da Rede de Atenção Psicossocial.',
-  footerQuote: '',
+  footerQuote: 'Um espaço de diálogo, reflexão e construção coletiva sobre a Saúde Mental no nosso território.',
   showBannerImage: false,
   bannerImageUrl: '',
   showThematicAxes: true,
-  showBottomWaves: false,
-  showWatermark: true,
+  showBottomWaves: true,
+  showWatermark: false,
   watermarkText: 'SUS',
-  showQrValidation: true,
-  signature1Name: 'Amanda Silveira Abreu',
-  signature1Role: 'Coordenação de Saúde Mental',
-  signature1Org: 'Rede de Atenção Psicossocial · Carangola/MG',
-  signature2Name: 'Gisella Loiola Consensa',
-  signature2Role: 'Secretária Municipal de Saúde',
-  signature2Org: 'Gestão Microrregional SUS / Minas Gerais'
+  showQrValidation: false,
+  signature1Name: 'Gisella Loiola Consensa',
+  signature1Role: 'Secretária Municipal de Saúde',
+  signature1Org: 'Secretaria Municipal de Saúde · Carangola/MG',
+  signature1ImageUrl: '',
+  signature2Name: 'Christine Vianna',
+  signature2Role: 'Arteterapeuta · Supervisora Clínico-Institucional da RAPS',
+  signature2Org: 'Rede de Atenção Psicossocial · Carangola/MG',
+  signature2ImageUrl: '',
+  signature3Name: 'Camila Oliveira Carneiro Lima',
+  signature3Role: 'Fisioterapeuta · Superintendente de Saúde Mental',
+  signature3Org: 'Superintendência de Saúde Mental · Carangola/MG',
+  signature3ImageUrl: ''
 };
 
 export const INITIAL_BADGE_DESIGN: BadgeDesignConfig = {
@@ -153,7 +159,12 @@ export const INITIAL_SCHEDULE: ScheduleSession[] = [
       {
         name: 'Camila Oliveira Carneiro Lima',
         role: 'Superintendente de Saúde Mental',
-        institution: ''
+        institution: 'Superintendência de Saúde Mental de Carangola'
+      },
+      {
+        name: 'Christine Vianna',
+        role: 'Supervisora Clínico-Institucional da RAPS',
+        institution: 'RAPS Carangola'
       },
       {
         name: 'Camila Andrade',
@@ -787,7 +798,7 @@ export const SPEAKERS_PROFILES: SpeakerProfile[] = [
     institution: 'Superintendência de Saúde Mental de Carangola/MG',
     sessionGroup: 'mesa-1',
     sessionLabel: 'Mesa de Abertura & Mesa 1 · Fluxograma',
-    sessionTime: '09:30 – 11:30',
+    sessionTime: '08:30 – 09:15 · 09:30 – 11:30',
     photoUrl: 'https://lh3.googleusercontent.com/d/1qPmMioljImchVKsJXMxcdD2DtBR-F5ea',
     photoPosition: 'center 18%',
     bio: 'Fisioterapeuta, atuou por aproximadamente 25 anos na APAE de Carangola como fisioterapeuta e coordenadora técnica, adquirindo ampla experiência na reabilitação da pessoa com deficiência e na gestão de serviços de saúde e assistência social.\n\nAtualmente, exerce o cargo de Superintendente de Saúde Mental do município de Carangola/MG, atuando na gestão, articulação e fortalecimento da Rede de Atenção Psicossocial (RAPS).\n\nSua trajetória profissional é pautada na defesa dos direitos, na inclusão social, na humanização da assistência e no fortalecimento das políticas públicas, com ênfase no cuidado integral e em liberdade.',
@@ -918,11 +929,11 @@ export const SPEAKERS_PROFILES: SpeakerProfile[] = [
   {
     id: 'spk-christine-vianna',
     name: 'Christine Vianna',
-    role: 'Mediadora',
-    institution: 'Mesa 3 · A judiciarização da saúde mental e o cuidado em liberdade',
+    role: 'Mediadora · Supervisora Clínico-Institucional da RAPS',
+    institution: 'Rede de Atenção Psicossocial (RAPS) · Carangola/MG',
     sessionGroup: 'mesa-3',
-    sessionLabel: 'Mesa 3 · Judicialização e Direitos',
-    sessionTime: '14:30 – 15:30',
+    sessionLabel: 'Mesa de Abertura & Mesa 3 · Judicialização e Direitos',
+    sessionTime: '08:30 – 09:15 · 14:30 – 15:30',
     photoUrl: 'https://lh3.googleusercontent.com/d/1ECDp9a7CYDobMLRnRHKdKkJ1H8QlAsoY',
     photoPosition: 'center 18%',
     bio: 'Supervisora clínico institucional da Rede de Atenção Psicossocial de Carangola, RAPS.\n\nGraduação em Artes Plásticas pela Universidade do Estado de Minas Gerais (UEMG), com especializações em Análise Institucional, Esquizoanálise e Esquizodrama; Assistência aos Usuários de Álcool e Outras Drogas; Políticas de Saúde Mental e Atenção Psicossocial; Arteterapia; e Pesquisa e Ensino no Campo das Artes Plásticas. Experiência no SUS desde 2000.',

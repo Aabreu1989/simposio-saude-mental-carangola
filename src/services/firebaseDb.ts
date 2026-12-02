@@ -34,7 +34,8 @@ import {
   query,
   orderBy,
   limit,
-  getDocs
+  getDocs,
+  getDocsFromServer
 } from 'firebase/firestore';
 import {
   getStorage,
@@ -66,6 +67,7 @@ import {
   SubscribersSnapshotMeta,
   type SocialPostsSnapshotMeta
 } from '../utils/helpers.ts';
+import { sanitizeSignatureImageUrl } from '../utils/signatureProcessor.ts';
 
 const app = getApps().some((a) => a.name === '[DEFAULT]') ? getApp() : initializeApp(firebaseConfig);
 export const firestoreAuth = getAuth(app);
@@ -685,6 +687,10 @@ export const buildPermissionUpdatePatch = (
       status === 'presente' && reg.checkedInAt
         ? String(reg.checkedInAt).slice(0, 40)
         : deleteField(),
+    participantName: (reg.fullName || 'Participante').trim().slice(0, 160),
+    city: (reg.city || 'Carangola').trim().slice(0, 100),
+    professionalRole: (reg.professionalRole || 'Participante').trim().slice(0, 120),
+    institution: (reg.institution || 'SUS').trim().slice(0, 180),
     updatedAt: nowIso.slice(0, 40)
   };
 
@@ -1858,16 +1864,31 @@ export const persistRegistrationAndPermissionInDb = async (reg: Registration): P
       return;
     }
 
+    const regRef = doc(db, 'registrations', regId);
     const permRef = doc(db, 'certificate_permissions', permCode);
-    const permSnap = await getDoc(permRef);
-    const batch = writeBatch(db);
-    batch.update(doc(db, 'registrations', regId), regUpdatePatch);
-    if (permSnap.exists()) {
-      batch.update(permRef, permUpdatePatch);
-    } else {
-      batch.set(permRef, permCreatePayloadIfMissing);
-    }
-    await batch.commit();
+
+    // Transação atômica direto no servidor: garante 0% de divergência entre registrations e certificate_permissions
+    await runTransaction(db, async (tx) => {
+      const [regSnap, permSnap] = await Promise.all([tx.get(regRef), tx.get(permRef)]);
+
+      if (!regSnap.exists()) {
+        throw new Error(`REGISTRATION_NOT_FOUND_ON_SERVER: Inscrição ${regId} não localizada no Firestore.`);
+      }
+
+      if (permSnap.exists()) {
+        const existingOwnerId = String(permSnap.data()?.registrationId || '');
+        if (existingOwnerId && existingOwnerId !== regId) {
+          throw new Error(
+            `PERMISSION_CODE_OWNERSHIP_CONFLICT: O código ${permCode} pertence à inscrição ${existingOwnerId}, não a ${regId}.`
+          );
+        }
+        tx.update(regRef, regUpdatePatch);
+        tx.update(permRef, permUpdatePatch);
+      } else {
+        tx.update(regRef, regUpdatePatch);
+        tx.set(permRef, permCreatePayloadIfMissing);
+      }
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `registrations/${regId}`);
   }
@@ -1911,7 +1932,12 @@ export const persistMultipleRegistrationsInDb = async (regs: Registration[]): Pr
         slice.map(async (reg) => {
           const permCode = sanitizeCode(reg.code);
           const permRef = doc(db, 'certificate_permissions', permCode);
-          const permSnap = await getDoc(permRef);
+          let permSnap;
+          try {
+            permSnap = await getDocFromServer(permRef);
+          } catch {
+            permSnap = await getDoc(permRef);
+          }
           return { reg, permCode, permRef, exists: permSnap.exists() };
         })
       );
@@ -1931,6 +1957,331 @@ export const persistMultipleRegistrationsInDb = async (regs: Registration[]): Pr
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'registrations');
   }
+};
+
+export interface CertificateParityMismatch {
+  code: string;
+  registrationId: string;
+  fullName: string;
+  type:
+    | 'missing_permission'
+    | 'status_or_release_mismatch'
+    | 'present_not_released'
+    | 'metadata_drift'
+    | 'orphan_permission'
+    | 'code_ownership_conflict';
+  detail: string;
+}
+
+export interface CertificateParityReport {
+  checkedAt: string;
+  totalRegistrationsOnServer: number;
+  totalPresentOnServer: number;
+  totalReleasedPresentOnServer: number;
+  totalPermissionsOnServer: number;
+  readyForPublicDownloadCount: number;
+  absentWithBlockedCertCount: number;
+  mismatches: CertificateParityMismatch[];
+  fixedCount?: number;
+  failedFixes?: Array<{ code: string; fullName: string; error: string }>;
+  isPerfectParity: boolean;
+}
+
+/**
+ * Função pura de auditoria: compara 100% dos registros de `registrations` com 100% de
+ * `certificate_permissions`, garantindo que:
+ * - TODO participante `presente` tenha permissão coerente e íntegra em `certificate_permissions`
+ * - NENHUM participante ausente (`confirmada`/`cancelada`) tenha certificado liberado
+ * - NENHUMA permissão órfã (participante deletado) permaneça ativa
+ * - NENHUM dado nominal (nome/município/função/instituição) esteja dessincronizado
+ */
+export const computeCertificateParityReport = (
+  serverRegs: Registration[],
+  serverPerms: CertificatePermissionRecord[],
+  nowIso: string = new Date().toISOString()
+): CertificateParityReport => {
+  const permByCode = new Map<string, CertificatePermissionRecord>();
+  serverPerms.forEach((p) => {
+    const cleanCode = sanitizeCode(p.code);
+    permByCode.set(cleanCode, p);
+  });
+
+  const regById = new Map<string, Registration>();
+  const regByCode = new Map<string, Registration>();
+  serverRegs.forEach((r) => {
+    const cleanId = sanitizeRegistrationId(r.id, 'reg');
+    const cleanCode = sanitizeCode(r.code);
+    regById.set(cleanId, r);
+    regByCode.set(cleanCode, r);
+  });
+
+  const mismatches: CertificateParityMismatch[] = [];
+  let totalPresentOnServer = 0;
+  let totalReleasedPresentOnServer = 0;
+  let readyForPublicDownloadCount = 0;
+  let absentWithBlockedCertCount = 0;
+
+  for (const reg of serverRegs) {
+    const regId = sanitizeRegistrationId(reg.id, 'reg');
+    const code = sanitizeCode(reg.code);
+    const isPresent = reg.status === 'presente';
+    const regCertIssued = isPresent ? Boolean(reg.certificateIssued) : false;
+
+    if (isPresent) totalPresentOnServer += 1;
+    if (isPresent && regCertIssued) totalReleasedPresentOnServer += 1;
+
+    const perm = permByCode.get(code);
+    if (!perm) {
+      mismatches.push({
+        code,
+        registrationId: regId,
+        fullName: reg.fullName,
+        type: 'missing_permission',
+        detail: isPresent
+          ? 'Participante marcado como Presente, mas o documento público certificate_permissions está ausente no servidor.'
+          : 'Documento certificate_permissions ausente no servidor para este inscrito.'
+      });
+      continue;
+    }
+
+    if (perm.registrationId && perm.registrationId !== regId) {
+      mismatches.push({
+        code,
+        registrationId: regId,
+        fullName: reg.fullName,
+        type: 'code_ownership_conflict',
+        detail: `Código ${code} em certificate_permissions aponta para outra inscrição (${perm.registrationId}).`
+      });
+      continue;
+    }
+
+    const permMatchesStatus = perm.status === reg.status;
+    const permMatchesRelease = Boolean(perm.certificateIssued) === regCertIssued;
+
+    if (!permMatchesStatus || !permMatchesRelease) {
+      mismatches.push({
+        code,
+        registrationId: regId,
+        fullName: reg.fullName,
+        type: 'status_or_release_mismatch',
+        detail: `Divergência: lista indica status="${reg.status}" / liberado=${regCertIssued ? 'Sim' : 'Não'}, mas permissão pública indica status="${perm.status}" / liberado=${perm.certificateIssued ? 'Sim' : 'Não'}.`
+      });
+    } else if (isPresent && !regCertIssued) {
+      mismatches.push({
+        code,
+        registrationId: regId,
+        fullName: reg.fullName,
+        type: 'present_not_released',
+        detail: 'Participante está Presente no check-in, porém o certificado ainda está marcado como bloqueado.'
+      });
+    } else {
+      // Status e liberação idênticos; checa metadados do certificado público
+      const expectedName = (reg.fullName || 'Participante').trim().slice(0, 160);
+      const expectedCity = (reg.city || 'Carangola').trim().slice(0, 100);
+      const expectedRole = (reg.professionalRole || 'Participante').trim().slice(0, 120);
+      const expectedInst = (reg.institution || 'SUS').trim().slice(0, 180);
+
+      const hasDrift =
+        (perm.participantName || '').trim() !== expectedName ||
+        (perm.city || '').trim() !== expectedCity ||
+        (perm.professionalRole || '').trim() !== expectedRole ||
+        (perm.institution || '').trim() !== expectedInst;
+
+      if (hasDrift) {
+        mismatches.push({
+          code,
+          registrationId: regId,
+          fullName: reg.fullName,
+          type: 'metadata_drift',
+          detail: 'Nome, município, função ou instituição em certificate_permissions diverge do cadastro oficial.'
+        });
+      }
+
+      if (isPresent && regCertIssued && perm.status === 'presente' && perm.certificateIssued === true) {
+        readyForPublicDownloadCount += 1;
+      } else if (!isPresent && perm.status !== 'presente' && perm.certificateIssued === false) {
+        absentWithBlockedCertCount += 1;
+      }
+    }
+  }
+
+  // Detecta permissões órfãs (inscrição removida mas certificate_permissions ainda existente!)
+  for (const perm of serverPerms) {
+    const cleanCode = sanitizeCode(perm.code);
+    const hasOwnerByCode = regByCode.has(cleanCode);
+    const hasOwnerById = perm.registrationId ? regById.has(perm.registrationId) : false;
+    if (!hasOwnerByCode && !hasOwnerById) {
+      mismatches.push({
+        code: cleanCode,
+        registrationId: perm.registrationId || '',
+        fullName: perm.participantName || cleanCode,
+        type: 'orphan_permission',
+        detail: `Permissão órfã no servidor (${cleanCode}, status="${perm.status}") sem inscrição correspondente na lista oficial.`
+      });
+    }
+  }
+
+  return {
+    checkedAt: nowIso,
+    totalRegistrationsOnServer: serverRegs.length,
+    totalPresentOnServer,
+    totalReleasedPresentOnServer,
+    totalPermissionsOnServer: serverPerms.length,
+    readyForPublicDownloadCount,
+    absentWithBlockedCertCount,
+    mismatches,
+    isPerfectParity: mismatches.length === 0
+  };
+};
+
+const fetchAllServerRegistrationsAndPermissions = async (): Promise<{
+  serverRegs: Registration[];
+  serverPerms: CertificatePermissionRecord[];
+}> => {
+  const regsQuery = query(collection(db, 'registrations'), orderBy('registeredAt', 'desc'));
+  const permsCol = collection(db, 'certificate_permissions');
+
+  let regsSnap;
+  let permsSnap;
+  try {
+    [regsSnap, permsSnap] = await Promise.all([
+      getDocsFromServer(regsQuery),
+      getDocsFromServer(permsCol)
+    ]);
+  } catch {
+    [regsSnap, permsSnap] = await Promise.all([getDocs(regsQuery), getDocs(permsCol)]);
+  }
+
+  const serverRegs = regsSnap.docs.map((d) =>
+    mapFirestoreRegistrationDoc(d.id, d.data() as Record<string, unknown>)
+  );
+
+  const serverPerms: CertificatePermissionRecord[] = permsSnap.docs.map((d) => {
+    const data = d.data() as Record<string, unknown>;
+    const status =
+      data.status === 'presente' || data.status === 'cancelada' ? data.status : 'confirmada';
+    return {
+      code: String(data.code || d.id),
+      registrationId: String(data.registrationId || ''),
+      status,
+      certificateIssued: Boolean(data.certificateIssued),
+      certificateDownloaded: Boolean(data.certificateDownloaded),
+      certificateDownloadCount: Number(data.certificateDownloadCount || 0),
+      checkedInAt: data.checkedInAt ? String(data.checkedInAt) : undefined,
+      participantName: data.participantName ? String(data.participantName) : undefined,
+      city: data.city ? String(data.city) : undefined,
+      professionalRole: data.professionalRole ? String(data.professionalRole) : undefined,
+      institution: data.institution ? String(data.institution) : undefined,
+      updatedAt: data.updatedAt ? String(data.updatedAt) : undefined
+    };
+  });
+
+  return { serverRegs, serverPerms };
+};
+
+/**
+ * Executa auditoria autoritativa direto no servidor Firestore comparando
+ * 100% da lista de presentes (`registrations`) contra 100% das permissões públicas (`certificate_permissions`).
+ */
+export const auditCertificateParityInDb = async (): Promise<CertificateParityReport> => {
+  const isAdminSession = await isAuthorizedServerAdminSession();
+  if (!isAdminSession) {
+    throw new Error('ADMIN_AUTH_REQUIRED');
+  }
+  const { serverRegs, serverPerms } = await fetchAllServerRegistrationsAndPermissions();
+  return computeCertificateParityReport(serverRegs, serverPerms);
+};
+
+/**
+ * Reconcilia atomicamente no servidor Firestore TODAS as divergências entre `registrations` e
+ * `certificate_permissions`, liberando todos os presentes (quando `releaseAllPresent: true`),
+ * bloqueando ausentes, sincronizando dados nominais e removendo permissões órfãs.
+ * Re-executa a auditoria no servidor ao final para provar paridade 100% (0 divergências).
+ */
+export const reconcileAllCertificatePermissionsInDb = async (options?: {
+  releaseAllPresent?: boolean;
+}): Promise<{ report: CertificateParityReport; updatedRegistrations: Registration[] }> => {
+  const isAdminSession = await isAuthorizedServerAdminSession();
+  if (!isAdminSession) {
+    throw new Error('ADMIN_AUTH_REQUIRED');
+  }
+
+  const releaseAllPresent = options?.releaseAllPresent !== false;
+  const { serverRegs, serverPerms } = await fetchAllServerRegistrationsAndPermissions();
+  const initialAudit = computeCertificateParityReport(serverRegs, serverPerms);
+
+  const regById = new Map<string, Registration>();
+  serverRegs.forEach((r) => regById.set(sanitizeRegistrationId(r.id, 'reg'), r));
+
+  let fixedCount = 0;
+  const failedFixes: Array<{ code: string; fullName: string; error: string }> = [];
+
+  for (const mismatch of initialAudit.mismatches) {
+    if (mismatch.type === 'code_ownership_conflict') {
+      failedFixes.push({
+        code: mismatch.code,
+        fullName: mismatch.fullName,
+        error: mismatch.detail
+      });
+      continue;
+    }
+
+    if (mismatch.type === 'orphan_permission') {
+      try {
+        await deleteDoc(doc(db, 'certificate_permissions', sanitizeCode(mismatch.code)));
+        fixedCount += 1;
+      } catch (err: unknown) {
+        failedFixes.push({
+          code: mismatch.code,
+          fullName: mismatch.fullName,
+          error: err instanceof Error ? err.message : String(err)
+        });
+      }
+      continue;
+    }
+
+    const reg = regById.get(mismatch.registrationId);
+    if (!reg) continue;
+
+    // Se presente e modo releaseAllPresent ativo, garante certificateIssued = true;
+    // Se não presente, garante estritamente certificateIssued = false.
+    const desiredReg: Registration =
+      reg.status === 'presente'
+        ? {
+            ...reg,
+            checkedInAt: reg.checkedInAt || new Date().toISOString(),
+            certificateIssued: releaseAllPresent ? true : Boolean(reg.certificateIssued)
+          }
+        : {
+            ...reg,
+            checkedInAt: undefined,
+            certificateIssued: false
+          };
+
+    try {
+      await persistRegistrationAndPermissionInDb(desiredReg);
+      fixedCount += 1;
+    } catch (err: unknown) {
+      failedFixes.push({
+        code: mismatch.code,
+        fullName: mismatch.fullName,
+        error: err instanceof Error ? err.message : String(err)
+      });
+    }
+  }
+
+  // Re-audita direto do servidor para prova positiva de 0 divergências
+  const postState = await fetchAllServerRegistrationsAndPermissions();
+  const finalReport = computeCertificateParityReport(postState.serverRegs, postState.serverPerms);
+
+  return {
+    report: {
+      ...finalReport,
+      fixedCount,
+      failedFixes
+    },
+    updatedRegistrations: postState.serverRegs
+  };
 };
 
 export const deleteRegistrationInDb = async (reg: Registration): Promise<void> => {
@@ -2015,7 +2366,14 @@ export const fetchCertificatePermissionByCode = async (
   if (!code) return null;
 
   try {
-    const snap = await getDoc(doc(db, 'certificate_permissions', code));
+    const permRef = doc(db, 'certificate_permissions', code);
+    let snap;
+    try {
+      // Busca autoritativa no servidor para refletir check-in recém-realizado sem cache vencido
+      snap = await getDocFromServer(permRef);
+    } catch {
+      snap = await getDoc(permRef);
+    }
     if (!snap.exists()) return null;
     const data = snap.data();
     return {
@@ -2049,10 +2407,16 @@ export const saveEventConfigInDb = async (config: EventConfig): Promise<void> =>
   let sanitizedCertDesign: Record<string, unknown> | undefined;
   if (config.certificateDesign) {
     const cleanBannerUrl = sanitizeCertificateBannerUrl(config.certificateDesign.bannerImageUrl);
+    const cleanSig1 = sanitizeSignatureImageUrl(config.certificateDesign.signature1ImageUrl);
+    const cleanSig2 = sanitizeSignatureImageUrl(config.certificateDesign.signature2ImageUrl);
+    const cleanSig3 = sanitizeSignatureImageUrl(config.certificateDesign.signature3ImageUrl);
     sanitizedCertDesign = stripUndefined({
       ...(config.certificateDesign as unknown as Record<string, unknown>),
       bannerImageUrl: cleanBannerUrl,
-      showBannerImage: cleanBannerUrl ? Boolean(config.certificateDesign.showBannerImage) : false
+      showBannerImage: cleanBannerUrl ? Boolean(config.certificateDesign.showBannerImage) : false,
+      signature1ImageUrl: cleanSig1,
+      signature2ImageUrl: cleanSig2,
+      signature3ImageUrl: cleanSig3
     });
   }
 
@@ -2515,9 +2879,16 @@ export interface SpeakersMutationAdapter {
 
 let customSpeakersMutationAdapterForTests: SpeakersMutationAdapter | null = null;
 
+const isProductionSpeakersRuntime = (): boolean =>
+  typeof import.meta !== 'undefined' &&
+  Boolean((import.meta as { env?: { PROD?: boolean } }).env?.PROD);
+
 export const setSpeakersMutationAdapterForTests = (
   adapter: SpeakersMutationAdapter | null
 ): void => {
+  if (isProductionSpeakersRuntime() && adapter !== null) {
+    throw new Error('TEST_OVERRIDE_FORBIDDEN_IN_PRODUCTION');
+  }
   customSpeakersMutationAdapterForTests = adapter;
 };
 
@@ -2566,7 +2937,7 @@ export const saveSpeakerToDb = async (speaker: SpeakerProfile): Promise<void> =>
     updatedAt: new Date().toISOString()
   });
 
-  if (customSpeakersMutationAdapterForTests) {
+  if (!isProductionSpeakersRuntime() && customSpeakersMutationAdapterForTests) {
     await customSpeakersMutationAdapterForTests.saveSpeaker(speakerId, payload);
     return;
   }
@@ -2605,7 +2976,7 @@ export const deleteSpeakerInDb = async (speakerId: string): Promise<void> => {
       }
     : undefined;
 
-  if (customSpeakersMutationAdapterForTests) {
+  if (!isProductionSpeakersRuntime() && customSpeakersMutationAdapterForTests) {
     await customSpeakersMutationAdapterForTests.deleteSpeaker(id, isOfficial, tombstonePayload);
     return;
   }

@@ -43,6 +43,7 @@ import {
   ChevronDown,
   ChevronUp,
   Grid,
+  ChevronLeft,
   ChevronRight,
   LogOut,
   Award,
@@ -94,7 +95,8 @@ import {
   saveAdminRegistrationWithTriadCheckInDb,
   isVerifiedAdminUser,
   firestoreAuth,
-  type AdminBatchImportResult
+  type AdminBatchImportResult,
+  type CertificateParityReport
 } from '../services/firebaseDb.ts';
 import {
   formatNotificationWhatsAppMessage,
@@ -107,6 +109,10 @@ import { GmailNotificationHub } from './GmailNotificationHub.tsx';
 import { GoogleFormsSyncModal } from './GoogleFormsSyncModal.tsx';
 import { RechartsVisualDashboard } from './RechartsVisualDashboard.tsx';
 import { AdminCertificateManager } from './AdminCertificateManager.tsx';
+import {
+  WhatsAppComposerModal,
+  type WhatsAppRecipientTarget
+} from './WhatsAppComposerModal.tsx';
 
 export interface FirebaseSyncState {
   isConnected: boolean;
@@ -148,6 +154,9 @@ interface AdminDashboardProps {
   certificateDownloads?: CertificateDownloadRecord[];
   onToggleCertificateIssued?: (id: string) => Promise<Registration | void> | void;
   onReleaseAllPresentCertificates?: () => Promise<number> | number;
+  onLockAllCertificates?: () => Promise<number> | number;
+  onAuditCertificateParity?: () => Promise<CertificateParityReport>;
+  onReconcileCertificatePermissions?: (releaseAllPresent?: boolean) => Promise<CertificateParityReport>;
   onPreviewCertificate?: (attendee: Registration) => void;
   speakers?: SpeakerProfile[];
   onUpdateSpeaker?: (speaker: SpeakerProfile) => Promise<void> | void;
@@ -185,6 +194,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   certificateDownloads = [],
   onToggleCertificateIssued,
   onReleaseAllPresentCertificates,
+  onLockAllCertificates,
+  onAuditCertificateParity,
+  onReconcileCertificatePermissions,
   onPreviewCertificate,
   speakers = [],
   onUpdateSpeaker,
@@ -495,10 +507,149 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [filterStatus, setFilterStatus] = useState('all');
   const [filterRole, setFilterRole] = useState('all');
   const [filterSusCareLevel, setFilterSusCareLevel] = useState('all');
+  const [showAdvancedAttendeeFilters, setShowAdvancedAttendeeFilters] = useState(false);
+  const [attendeesPage, setAttendeesPage] = useState(1);
+  const [attendeesPerPage, setAttendeesPerPage] = useState(15);
 
   // Search & Filter for Subscribers (WhatsApp & Newsletter)
   const [subscriberSearch, setSubscriberSearch] = useState('');
   const [subscriberFilter, setSubscriberFilter] = useState<'all' | 'whatsapp' | 'email' | 'cancelled'>('all');
+  const [subscribersPage, setSubscribersPage] = useState(1);
+  const [subscribersPerPage, setSubscribersPerPage] = useState(15);
+
+  useEffect(() => {
+    setAttendeesPage(1);
+  }, [
+    attendeeSearch,
+    attendeeNameFilter,
+    attendeeEmailFilter,
+    attendeeCodeFilter,
+    filterCity,
+    filterStatus,
+    filterRole,
+    filterSusCareLevel,
+    filterOrigin,
+    attendeesPerPage
+  ]);
+
+  useEffect(() => {
+    setSubscribersPage(1);
+  }, [subscriberSearch, subscriberFilter, subscribersPerPage]);
+
+  const renderPaginationBar = ({
+    currentPage,
+    totalPages,
+    totalItems,
+    pageSize,
+    itemLabel,
+    onPageChange,
+    onPageSizeChange,
+    compact = false
+  }: {
+    currentPage: number;
+    totalPages: number;
+    totalItems: number;
+    pageSize: number;
+    itemLabel: string;
+    onPageChange: (page: number) => void;
+    onPageSizeChange: (size: number) => void;
+    compact?: boolean;
+  }) => {
+    if (totalItems === 0) return null;
+    const startItem = (currentPage - 1) * pageSize + 1;
+    const endItem = Math.min(totalItems, currentPage * pageSize);
+
+    const buildPageNumbers = (): Array<number | 'ellipsis'> => {
+      if (totalPages <= 7) {
+        return Array.from({ length: totalPages }, (_, i) => i + 1);
+      }
+      const pages: Array<number | 'ellipsis'> = [1];
+      const left = Math.max(2, currentPage - 1);
+      const right = Math.min(totalPages - 1, currentPage + 1);
+      if (left > 2) pages.push('ellipsis');
+      for (let p = left; p <= right; p += 1) pages.push(p);
+      if (right < totalPages - 1) pages.push('ellipsis');
+      pages.push(totalPages);
+      return pages;
+    };
+
+    const pageNumbers = buildPageNumbers();
+
+    return (
+      <div
+        className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-stone-200 bg-stone-50/90 ${
+          compact ? 'px-3 py-2' : 'px-3.5 py-3'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2.5 text-[11px] text-stone-600">
+          <span className="font-mono font-semibold">
+            Mostrando <strong className="text-[#0a3641]">{startItem}–{endItem}</strong> de{' '}
+            <strong className="text-[#0a3641]">{totalItems}</strong> {itemLabel}
+          </span>
+          <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-stone-600">
+            <span>Por página:</span>
+            <select
+              value={pageSize}
+              onChange={(e) => onPageSizeChange(Number(e.target.value))}
+              aria-label={`Quantidade de ${itemLabel} por página`}
+              className="px-2 py-1 text-xs font-bold rounded-lg border border-stone-300 bg-white text-[#0a3641] focus:outline-none focus:ring-1 focus:ring-[#0a3641] cursor-pointer"
+            >
+              <option value={10}>10</option>
+              <option value={15}>15</option>
+              <option value={25}>25</option>
+              <option value={50}>50</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-1.5">
+          <button
+            type="button"
+            disabled={currentPage <= 1}
+            onClick={() => onPageChange(Math.max(1, currentPage - 1))}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] text-xs font-bold rounded-lg border border-stone-300 bg-white text-[#0a3641] hover:bg-stone-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+          >
+            <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
+            <span>Anterior</span>
+          </button>
+
+          <div className="flex items-center gap-1">
+            {pageNumbers.map((entry, idx) =>
+              entry === 'ellipsis' ? (
+                <span key={`el-${idx}`} className="px-1.5 text-xs font-bold text-stone-400 select-none">
+                  …
+                </span>
+              ) : (
+                <button
+                  key={entry}
+                  type="button"
+                  onClick={() => onPageChange(entry)}
+                  aria-current={entry === currentPage ? 'page' : undefined}
+                  className={`min-w-[34px] min-h-[36px] px-2 text-xs font-mono font-extrabold rounded-lg border transition-colors cursor-pointer ${
+                    entry === currentPage
+                      ? 'bg-[#0a3641] text-white border-[#0a3641] shadow-2xs'
+                      : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-100'
+                  }`}
+                >
+                  {entry}
+                </button>
+              )
+            )}
+          </div>
+
+          <button
+            type="button"
+            disabled={currentPage >= totalPages}
+            onClick={() => onPageChange(Math.min(totalPages, currentPage + 1))}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] text-xs font-bold rounded-lg border border-stone-300 bg-white text-[#0a3641] hover:bg-stone-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+          >
+            <span>Próxima</span>
+            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+          </button>
+        </div>
+      </div>
+    );
+  };
   const [copiedWhatsappList, setCopiedWhatsappList] = useState(false);
   const [copiedEmailList, setCopiedEmailList] = useState(false);
   const [deletingSubscriberId, setDeletingSubscriberId] = useState<string | null>(null);
@@ -548,6 +699,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [notifChannelEmail, setNotifChannelEmail] = useState(false);
   const [isBroadcastingEmail, setIsBroadcastingEmail] = useState(false);
   const [whatsappDispatchModal, setWhatsappDispatchModal] = useState<PushNotificationItem | null>(null);
+  const [whatsappComposerTarget, setWhatsappComposerTarget] = useState<WhatsAppRecipientTarget | null>(null);
   const [emailBroadcastNotice, setEmailBroadcastNotice] = useState<string | null>(null);
   const [whatsappSearchFilter, setWhatsappSearchFilter] = useState('');
 
@@ -649,7 +801,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     'Superior Completo',
     'Especialização / Residência',
     'Mestrado',
-    'Doutorado'
+    'Doutorado',
+    'Pós Doutorado'
   ];
   const educationLevelCounts = registrations.reduce((acc, reg) => {
     const ed = reg.educationLevel || 'Superior Completo';
@@ -1917,7 +2070,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   return (
-    <div className={`min-h-screen transition-colors duration-200 pb-20 ${theme.root}`}>
+    <div className={`min-h-screen overflow-x-hidden transition-colors duration-200 pb-20 ${theme.root}`}>
       
       {/* Top Admin Header Bar (100% Responsive for Mobile, Tablet & Desktop) */}
       <div className={`text-white border-b shadow-sm ${theme.header}`}>
@@ -2417,8 +2570,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <CloudOff className="w-4 h-4" />
                 )}
               </div>
-              <div>
-                <div className="font-extrabold flex flex-wrap items-center gap-2">
+              <div className="min-w-0">
+                <div className="font-extrabold flex flex-wrap items-center gap-2 break-words">
                   <span>
                     {firebaseSyncState.isConnected && firebaseSyncState.isVerifiedAdmin
                       ? 'Banco de Dados e Gestão Ativos (farmaciademinas.marketing@gmail.com)'
@@ -2430,21 +2583,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </span>
                   )}
                 </div>
-                <div className="text-[11px] opacity-85 mt-0.5">
+                <div className="text-[11px] opacity-85 mt-0.5 break-words">
                   {firebaseSyncState.isConnected && firebaseSyncState.isVerifiedAdmin
                     ? `Conectado como ${firebaseSyncState.userEmail || 'farmaciademinas.marketing@gmail.com'} · Alterações em Status & Presença, Certificados e Materiais são persistidas em tempo real.`
                     : firebaseSyncState.error ||
                       'Conecte com a conta autorizada (farmaciademinas.marketing@gmail.com) para sincronizar diretamente com o banco de dados Firebase.'}
                 </div>
                 {firebaseSyncState.isConnected && firebaseSyncState.isVerifiedAdmin && firebaseSyncState.error && (
-                  <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-rose-100 border border-rose-300 text-rose-900 text-[11px] font-semibold">
+                  <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-rose-100 border border-rose-300 text-rose-900 text-[11px] font-semibold break-words">
                     {firebaseSyncState.error}
                   </div>
                 )}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2 shrink-0 w-full md:w-auto">
               {firebaseSyncState.isConnected && firebaseSyncState.isVerifiedAdmin ? (
                 <>
                   {onRefreshRegistrations && (
@@ -2459,7 +2612,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           setIsRefreshingRegs(false);
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold text-[#0a3641] bg-white hover:bg-emerald-100 border border-emerald-300 rounded-xl transition-colors cursor-pointer disabled:opacity-60"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-[11px] font-bold text-[#0a3641] bg-white hover:bg-emerald-100 border border-emerald-300 rounded-xl transition-colors cursor-pointer disabled:opacity-60"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingRegs ? 'animate-spin' : ''}`} />
                       <span>{isRefreshingRegs ? 'Atualizando...' : 'Atualizar Nuvem'}</span>
@@ -2469,7 +2622,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       type="button"
                       onClick={onDisconnectFirebaseAdmin}
-                      className="px-3 py-1.5 text-[11px] font-bold text-emerald-900 bg-white hover:bg-emerald-100 border border-emerald-300 rounded-xl transition-colors cursor-pointer"
+                      className="px-3 py-2 text-[11px] font-bold text-emerald-900 bg-white hover:bg-emerald-100 border border-emerald-300 rounded-xl transition-colors cursor-pointer text-center"
                     >
                       Encerrar Sessão do Gestor
                     </button>
@@ -2481,14 +2634,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <button
                       type="button"
                       onClick={() => onConnectFirebaseAdmin()}
-                      className="px-4 py-2 text-xs font-extrabold text-white bg-[#0a3641] hover:bg-[#0f4b59] rounded-xl shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+                      className="px-4 py-2 text-xs font-extrabold text-white bg-[#0a3641] hover:bg-[#0f4b59] rounded-xl shadow-xs transition-colors cursor-pointer text-center break-words"
                     >
-                      Conectar com farmaciademinas.marketing@gmail.com
+                      <span className="sm:hidden">Conectar Google (Gestor)</span>
+                      <span className="hidden sm:inline">Conectar com farmaciademinas.marketing@gmail.com</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => onConnectFirebaseAdmin({ preferRedirect: true })}
-                      className="px-3 py-2 text-xs font-bold text-[#0a3641] bg-white hover:bg-amber-100 border border-amber-300 rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                      className="px-3 py-2 text-xs font-bold text-[#0a3641] bg-white hover:bg-amber-100 border border-amber-300 rounded-xl transition-colors cursor-pointer text-center"
                     >
                       Modo Celular (Redirecionar)
                     </button>
@@ -2519,6 +2673,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 throw new Error('ADMIN_AUTH_REQUIRED');
               })
             }
+            onLockAllCertificates={onLockAllCertificates}
+            onAuditCertificateParity={onAuditCertificateParity}
+            onReconcileCertificatePermissions={onReconcileCertificatePermissions}
             onPreviewCertificate={onPreviewCertificate || (() => {})}
             onGoToAttendees={() => setActiveTab('attendees')}
           />
@@ -3528,34 +3685,87 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </div>
         )}
 
-        {/* TAB 2: INSCRIÇÕES & BANCO DE DADOS */}
-        {activeTab === 'attendees' && (
-          <div className={`rounded-2xl border p-6 space-y-6 transition-colors ${theme.card}`}>
-            
+        {/* TAB 2: INSCRIÇÕES & CHECK-IN (100% Responsivo: Telefone, Tablet e Computador) */}
+        {activeTab === 'attendees' && (() => {
+          const activeAdvancedFilterCount = [
+            attendeeNameFilter.trim() !== '',
+            attendeeEmailFilter.trim() !== '',
+            attendeeCodeFilter.trim() !== '',
+            filterCity !== 'all',
+            filterRole !== 'all',
+            filterSusCareLevel !== 'all',
+            filterOrigin !== 'all'
+          ].filter(Boolean).length;
+
+          const hasAnyAttendeeFilter =
+            attendeeSearch.trim() !== '' || filterStatus !== 'all' || activeAdvancedFilterCount > 0;
+
+          const clearAllAttendeeFilters = () => {
+            setAttendeeSearch('');
+            setAttendeeNameFilter('');
+            setAttendeeEmailFilter('');
+            setAttendeeCodeFilter('');
+            setFilterCity('all');
+            setFilterStatus('all');
+            setFilterRole('all');
+            setFilterSusCareLevel('all');
+            setFilterOrigin('all');
+          };
+
+          const copyCertificateDirectLink = (reg: Registration) => {
+            const link = `https://simposio-saude-mental-carangola.vercel.app/#certificado?code=${encodeURIComponent(
+              reg.code
+            )}`;
+            navigator.clipboard?.writeText(link).catch(() => {});
+            setStatusUpdateFeedback({
+              type: 'success',
+              message: `Link direto do certificado de ${reg.fullName} (${reg.code}) copiado!`
+            });
+            setTimeout(() => setStatusUpdateFeedback(null), 3500);
+          };
+
+          const totalAttendeePages = Math.max(1, Math.ceil(filteredAttendees.length / attendeesPerPage));
+          const safeAttendeesPage = Math.min(attendeesPage, totalAttendeePages);
+          const attendeeStartIndex = (safeAttendeesPage - 1) * attendeesPerPage;
+          const paginatedAttendees = filteredAttendees.slice(
+            attendeeStartIndex,
+            attendeeStartIndex + attendeesPerPage
+          );
+
+          return (
+          <div className={`rounded-2xl border p-3 sm:p-5 lg:p-6 space-y-4 sm:space-y-5 transition-colors min-w-0 ${theme.card}`}>
+
             {/* Delete Notice Banner */}
             {attendeeDeleteNotice && (
-              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex items-center gap-2.5 animate-in fade-in">
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex items-center gap-2.5 animate-in fade-in">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
                 <span>{attendeeDeleteNotice}</span>
               </div>
             )}
 
-            {/* Toolbar */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div>
-                <div className="text-xs font-bold text-[#ea7a38] uppercase tracking-wider mb-1 font-mono flex items-center gap-1.5">
-                  <Users className="w-4 h-4 text-[#ea7a38]" />
-                  <span>Base Oficial SUS · Microrregião de Carangola</span>
+            {/* Header & Export/Import Toolbar (Mobile-first grid -> Desktop inline) */}
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 sm:gap-4">
+              <div className="min-w-0">
+                <div className="text-[11px] font-bold text-[#ea7a38] uppercase tracking-wider mb-1 font-mono flex flex-wrap items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-[#ea7a38] shrink-0" />
+                  <span>Credenciamento &amp; Inscritos · SUS Carangola</span>
                 </div>
-                <h3 className={`text-lg font-bold ${theme.textHeading}`}>
-                  Banco de Dados de Inscrição de Participantes (Modelo Excel & PDF)
+                <h3 className={`text-base sm:text-lg font-bold leading-snug ${theme.textHeading}`}>
+                  Gestão de Check-in e Base de Participantes
                 </h3>
-                <p className={`text-xs ${theme.textMuted}`}>
-                  Controle cadastral completo com todos os {totalRegistrations} inscritos, validação de presença na portaria e emissão de certificados.
-                </p>
+                <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-stone-600">
+                  <span className="font-semibold text-[#0a3641]">{totalRegistrations} inscritos</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
+                    Portal: {portalCount}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-purple-50 text-purple-800 border border-purple-200 font-semibold">
+                    Google Forms: {googleFormsCount}
+                  </span>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 shrink-0">
                 {firebaseSyncState?.isVerifiedAdmin && onRefreshRegistrations && (
                   <button
                     type="button"
@@ -3568,83 +3778,52 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         setIsRefreshingRegs(false);
                       }
                     }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#0a3641] hover:bg-[#0f4b59] active:scale-95 rounded-lg shadow-xs transition-all cursor-pointer disabled:opacity-60"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-[#0a3641] hover:bg-[#0f4b59] active:scale-95 rounded-xl shadow-xs transition-all cursor-pointer disabled:opacity-60 min-h-[38px]"
                     title="Recarregar lista oficial de inscritos diretamente do Firestore"
                   >
-                    <RefreshCw className={`w-4 h-4 text-[#ea7a38] ${isRefreshingRegs ? 'animate-spin' : ''}`} />
-                    <span>{isRefreshingRegs ? 'Atualizando...' : 'Atualizar da Nuvem'}</span>
+                    <RefreshCw className={`w-3.5 h-3.5 text-[#ea7a38] shrink-0 ${isRefreshingRegs ? 'animate-spin' : ''}`} />
+                    <span className="truncate">{isRefreshingRegs ? 'Atualizando...' : 'Atualizar'}</span>
                   </button>
                 )}
 
                 <button
+                  type="button"
                   onClick={() => setIsGoogleFormsModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-black text-white bg-gradient-to-r from-purple-700 via-purple-600 to-indigo-700 hover:brightness-110 active:scale-95 rounded-lg shadow-sm transition-all cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-extrabold text-white bg-gradient-to-r from-purple-700 via-purple-600 to-indigo-700 hover:brightness-110 active:scale-95 rounded-xl shadow-xs transition-all cursor-pointer min-h-[38px]"
                   title="Importar respostas do Google Forms (Arquivo Excel / CSV ou link)"
                 >
-                  <FileSpreadsheet className="w-4 h-4 text-purple-200" />
-                  <span>Integrar Google Forms (.xlsx)</span>
+                  <Upload className="w-3.5 h-3.5 text-purple-100 shrink-0" />
+                  <span className="truncate">Importar Excel</span>
                 </button>
 
                 <button
+                  type="button"
                   onClick={handleExportAttendeesExcel}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-600 active:scale-95 rounded-lg shadow-xs transition-all cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-600 active:scale-95 rounded-xl shadow-xs transition-all cursor-pointer min-h-[38px]"
                   title="Baixar banco de dados completo de inscritos em formato Microsoft Excel (.xls)"
                 >
-                  <FileSpreadsheet className="w-4 h-4 text-emerald-200" />
-                  <span>Modelo Excel (.xls)</span>
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-100 shrink-0" />
+                  <span className="truncate">Excel (.xls)</span>
                 </button>
 
                 <button
+                  type="button"
                   onClick={handleExportAttendeesPDF}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#028090] hover:bg-[#0396a8] active:scale-95 rounded-lg shadow-xs transition-all cursor-pointer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-[#028090] hover:bg-[#0396a8] active:scale-95 rounded-xl shadow-xs transition-all cursor-pointer min-h-[38px]"
                   title="Gerar Folha Oficial de Presença e Credenciamento em PDF"
                 >
-                  <Printer className="w-4 h-4 text-teal-100" />
-                  <span>Lista Oficial em PDF</span>
+                  <Printer className="w-3.5 h-3.5 text-teal-100 shrink-0" />
+                  <span className="truncate">Lista PDF</span>
                 </button>
 
                 <button
+                  type="button"
                   onClick={handleExportAttendeesCSV}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold text-stone-700 bg-stone-100 hover:bg-stone-200 dark:bg-[#12303a] dark:text-stone-200 dark:hover:bg-[#183d4a] rounded-lg transition-colors cursor-pointer"
+                  className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-stone-700 bg-stone-100 hover:bg-stone-200 border border-stone-200 rounded-xl transition-colors cursor-pointer min-h-[38px]"
                   title="Exportar CSV padrão"
                 >
-                  <Download className="w-3.5 h-3.5" />
+                  <Download className="w-3.5 h-3.5 shrink-0" />
                   <span>CSV</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Multichannel Banner: Portal + Google Forms */}
-            <div className={`p-4 rounded-xl border flex flex-col md:flex-row items-start md:items-center justify-between gap-4 bg-gradient-to-r from-purple-500/10 via-indigo-500/5 to-transparent border-purple-300/40`}>
-              <div className="flex items-start gap-3">
-                <div className="w-10 h-10 rounded-xl bg-purple-600 text-white flex items-center justify-center shadow-xs shrink-0">
-                  <FileSpreadsheet className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="text-sm font-bold text-[#0a3641] dark:text-stone-100">
-                      Unificação de Participantes (Portal Oficial + Importação de Planilhas / Google Forms)
-                    </h4>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800 dark:bg-purple-900/60 dark:text-purple-200">
-                      {googleFormsCount} vindos do Google Forms
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">
-                      {portalCount} pelo Portal Web
-                    </span>
-                  </div>
-                  <p className="text-xs text-stone-600 dark:text-stone-400 mt-0.5">
-                    Os participantes inscritos no Google Forms e no portal oficial são unificados automaticamente na mesma lista para credenciamento, crachás e certificados.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0 w-full md:w-auto">
-                <button
-                  onClick={() => setIsGoogleFormsModalOpen(true)}
-                  className="w-full md:w-auto px-4 py-2 bg-purple-700 hover:bg-purple-800 text-white font-bold text-xs rounded-xl shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>Importar Excel / Sincronizar Google Forms</span>
                 </button>
               </div>
             </div>
@@ -3657,7 +3836,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     : 'bg-emerald-50 border-emerald-200 text-emerald-950'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="font-bold">
                     Resultado da importação transacional ({batchImportReport.totalAttempted} tentada(s)):{' '}
                     {batchImportReport.confirmedCreated.length} criada(s) no Firestore ·{' '}
@@ -3667,7 +3846,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   <button
                     type="button"
                     onClick={() => setBatchImportReport(null)}
-                    className="px-2 py-0.5 text-[11px] font-semibold rounded bg-white/80 hover:bg-white border border-current/20 cursor-pointer"
+                    className="self-start sm:self-auto px-2.5 py-1 text-[11px] font-semibold rounded bg-white/80 hover:bg-white border border-current/20 cursor-pointer"
                   >
                     Fechar
                   </button>
@@ -3677,7 +3856,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     <div className="text-[11px] font-semibold">
                       As inscrições confirmadas permaneceram gravadas no Firestore; os itens abaixo falharam individualmente e não foram gravados:
                     </div>
-                    <ul className="list-disc pl-4 space-y-0.5 text-[11px] font-mono">
+                    <ul className="list-disc pl-4 space-y-0.5 text-[11px] font-mono break-words">
                       {batchImportReport.failed.map((item) => (
                         <li key={`${item.id}-${item.code}`}>
                           {item.fullName} [{item.code}] ({item.email || 'sem e-mail'}): {item.error}
@@ -3689,227 +3868,254 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             )}
 
-            {/* Filters Row: Filtrar por Nome, E-mail de Inscrição e Número de Inscrição */}
-            <div className={`space-y-3 p-4 rounded-xl border transition-colors ${theme.subCard}`}>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-[#0a3641]">
-                  <Filter className="w-3.5 h-3.5 text-[#ea7a38]" />
-                  <span>Filtros de Participantes (Nome, E-mail de Inscrição e Número de Inscrição)</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-mono text-stone-600 font-semibold">
-                    Exibindo <strong>{filteredAttendees.length}</strong> de <strong>{totalRegistrations}</strong> inscritos
+            {/* Quick Check-in Bar (1-Tap Status Filter Pills + Mobile-Safe Search + Collapsible Advanced Filters) */}
+            <div className={`space-y-3 p-3 sm:p-4 rounded-xl border transition-colors ${theme.subCard}`}>
+              {/* 1-Tap Check-in Status Pills */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFilterStatus('all')}
+                  className={`px-3 py-2 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-1.5 min-h-[42px] ${
+                    filterStatus === 'all'
+                      ? 'bg-[#0a3641] text-white border-[#0a3641] shadow-xs'
+                      : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+                  }`}
+                >
+                  <span className="text-xs font-bold truncate">Todos</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-extrabold ${
+                      filterStatus === 'all' ? 'bg-white/20 text-white' : 'bg-stone-100 text-stone-700'
+                    }`}
+                  >
+                    {totalRegistrations}
                   </span>
-                  {(attendeeSearch ||
-                    attendeeNameFilter ||
-                    attendeeEmailFilter ||
-                    attendeeCodeFilter ||
-                    filterCity !== 'all' ||
-                    filterStatus !== 'all' ||
-                    filterRole !== 'all' ||
-                    filterSusCareLevel !== 'all' ||
-                    filterOrigin !== 'all') && (
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFilterStatus('confirmada')}
+                  className={`px-3 py-2 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-1.5 min-h-[42px] ${
+                    filterStatus === 'confirmada'
+                      ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                      : 'bg-amber-50/70 text-amber-900 border-amber-200 hover:bg-amber-100/70'
+                  }`}
+                >
+                  <span className="text-xs font-bold truncate">Pendentes</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-extrabold ${
+                      filterStatus === 'confirmada' ? 'bg-white/25 text-white' : 'bg-amber-200/80 text-amber-950'
+                    }`}
+                  >
+                    {statusCounts.confirmada}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFilterStatus('presente')}
+                  className={`px-3 py-2 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-1.5 min-h-[42px] ${
+                    filterStatus === 'presente'
+                      ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                      : 'bg-emerald-50/70 text-emerald-900 border-emerald-200 hover:bg-emerald-100/70'
+                  }`}
+                >
+                  <span className="text-xs font-bold truncate">Presentes</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-extrabold ${
+                      filterStatus === 'presente' ? 'bg-white/25 text-white' : 'bg-emerald-200/80 text-emerald-950'
+                    }`}
+                  >
+                    {statusCounts.presente}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setFilterStatus('cancelada')}
+                  className={`px-3 py-2 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-1.5 min-h-[42px] ${
+                    filterStatus === 'cancelada'
+                      ? 'bg-rose-700 text-white border-rose-700 shadow-xs'
+                      : 'bg-rose-50/70 text-rose-900 border-rose-200 hover:bg-rose-100/70'
+                  }`}
+                >
+                  <span className="text-xs font-bold truncate">Cancelados</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-extrabold ${
+                      filterStatus === 'cancelada' ? 'bg-white/25 text-white' : 'bg-rose-200/80 text-rose-950'
+                    }`}
+                  >
+                    {statusCounts.cancelada}
+                  </span>
+                </button>
+              </div>
+
+              {/* Main Unified Search Bar (16px on mobile to prevent iOS Safari zoom) + Advanced Filters Toggle */}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <div className="relative flex-1 min-w-0">
+                  <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${theme.textMuted}`} />
+                  <input
+                    type="search"
+                    value={attendeeSearch}
+                    onChange={(e) => setAttendeeSearch(e.target.value)}
+                    placeholder="Buscar por nome, código CAR-SM, CPF ou e-mail..."
+                    aria-label="Busca rápida por nome, e-mail de inscrição, CPF ou número de inscrição"
+                    className={`w-full pl-10 pr-9 py-2.5 text-base sm:text-sm rounded-xl border focus:outline-none focus:ring-2 focus:ring-[#0a3641] transition-colors min-h-[44px] ${theme.input}`}
+                  />
+                  {attendeeSearch && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setAttendeeSearch('');
-                        setAttendeeNameFilter('');
-                        setAttendeeEmailFilter('');
-                        setAttendeeCodeFilter('');
-                        setFilterCity('all');
-                        setFilterStatus('all');
-                        setFilterRole('all');
-                        setFilterSusCareLevel('all');
-                        setFilterOrigin('all');
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors cursor-pointer"
+                      onClick={() => setAttendeeSearch('')}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-stone-400 hover:text-stone-700 cursor-pointer"
+                      title="Limpar busca rápida"
                     >
-                      <X className="w-3 h-3" />
-                      <span>Limpar Filtros</span>
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowAdvancedAttendeeFilters((prev) => !prev)}
+                    className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 text-xs font-bold rounded-xl border transition-colors cursor-pointer min-h-[44px] ${
+                      showAdvancedAttendeeFilters || activeAdvancedFilterCount > 0
+                        ? 'bg-[#0a3641] text-white border-[#0a3641]'
+                        : 'bg-white text-[#0a3641] border-stone-300 hover:bg-stone-50'
+                    }`}
+                  >
+                    <Filter className="w-3.5 h-3.5 shrink-0" />
+                    <span>Filtros</span>
+                    {activeAdvancedFilterCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-[#ea7a38] text-white">
+                        {activeAdvancedFilterCount}
+                      </span>
+                    )}
+                    {showAdvancedAttendeeFilters ? (
+                      <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                  </button>
+
+                  {hasAnyAttendeeFilter && (
+                    <button
+                      type="button"
+                      onClick={clearAllAttendeeFilters}
+                      className="inline-flex items-center justify-center gap-1 px-3 py-2.5 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl transition-colors cursor-pointer min-h-[44px]"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Limpar</span>
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* Primary Search & 3 Dedicated Filter Fields (Nome, E-mail de Inscrição, Número de Inscrição) */}
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-                <div className="md:col-span-3">
-                  <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                    Busca Rápida Unificada
-                  </label>
-                  <div className="relative">
-                    <Search className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 ${theme.textMuted}`} />
-                    <input
-                      type="text"
-                      value={attendeeSearch}
-                      onChange={(e) => setAttendeeSearch(e.target.value)}
-                      placeholder="Nome, e-mail, nº de inscrição ou CPF..."
-                      aria-label="Busca rápida por nome, e-mail de inscrição ou número de inscrição"
-                      className={`w-full pl-9 pr-7 py-2 text-xs rounded-lg border focus:outline-none focus:ring-1 transition-colors ${theme.input}`}
-                    />
-                    {attendeeSearch && (
-                      <button
-                        type="button"
-                        onClick={() => setAttendeeSearch('')}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 cursor-pointer"
-                        title="Limpar busca rápida"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="md:col-span-3">
-                  <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                    Filtrar por Nome
-                  </label>
-                  <div className="relative">
-                    <Users className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${theme.textMuted}`} />
-                    <input
-                      type="text"
-                      value={attendeeNameFilter}
-                      onChange={(e) => setAttendeeNameFilter(e.target.value)}
-                      placeholder="Digite o nome do participante..."
-                      aria-label="Filtrar participante pelo nome"
-                      className={`w-full pl-8 pr-7 py-2 text-xs rounded-lg border focus:outline-none focus:ring-1 transition-colors ${theme.input}`}
-                    />
-                    {attendeeNameFilter && (
-                      <button
-                        type="button"
-                        onClick={() => setAttendeeNameFilter('')}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 cursor-pointer"
-                        title="Limpar filtro de nome"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="md:col-span-3">
-                  <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                    Filtrar por E-mail de Inscrição
-                  </label>
-                  <div className="relative">
-                    <Mail className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${theme.textMuted}`} />
-                    <input
-                      type="text"
-                      value={attendeeEmailFilter}
-                      onChange={(e) => setAttendeeEmailFilter(e.target.value)}
-                      placeholder="Digite o e-mail de inscrição..."
-                      aria-label="Filtrar participante pelo e-mail de inscrição"
-                      className={`w-full pl-8 pr-7 py-2 text-xs rounded-lg border focus:outline-none focus:ring-1 transition-colors ${theme.input}`}
-                    />
-                    {attendeeEmailFilter && (
-                      <button
-                        type="button"
-                        onClick={() => setAttendeeEmailFilter('')}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 cursor-pointer"
-                        title="Limpar filtro de e-mail"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="md:col-span-3">
-                  <label className="block text-[11px] font-bold text-stone-700 mb-1">
-                    Filtrar por Número de Inscrição
-                  </label>
-                  <div className="relative">
-                    <ShieldCheck className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 ${theme.textMuted}`} />
-                    <input
-                      type="text"
-                      value={attendeeCodeFilter}
-                      onChange={(e) => setAttendeeCodeFilter(e.target.value)}
-                      placeholder="Ex: CAR-SM-001..."
-                      aria-label="Filtrar participante pelo número de inscrição"
-                      className={`w-full pl-8 pr-7 py-2 text-xs font-mono rounded-lg border focus:outline-none focus:ring-1 transition-colors ${theme.input}`}
-                    />
-                    {attendeeCodeFilter && (
-                      <button
-                        type="button"
-                        onClick={() => setAttendeeCodeFilter('')}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 cursor-pointer"
-                        title="Limpar filtro de número de inscrição"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-600">
+                <span className="font-mono font-semibold">
+                  Exibindo <strong>{filteredAttendees.length}</strong> de <strong>{totalRegistrations}</strong> participante(s)
+                </span>
+                <span className="text-stone-500">
+                  Use o botão de <strong className="text-emerald-700">Check-in / Status</strong> para alternar entre Pendente, Presente ou Cancelada
+                </span>
               </div>
 
-              {/* Secondary Dropdown Filters */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2 border-t border-stone-200/70">
-                <div>
-                  <select
-                    value={filterCity}
-                    onChange={(e) => setFilterCity(e.target.value)}
-                    className={`w-full px-3 py-1.5 text-xs rounded-md border focus:outline-none focus:ring-1 transition-colors ${theme.input}`}
-                  >
-                    <option value="all">Todos os Municípios</option>
-                    {REGIONAL_CITIES.map((c) => (
-                      <option key={c} value={c} className={isDarkMode ? 'bg-[#06151c] text-stone-100' : 'bg-white text-stone-900'}>{c}</option>
-                    ))}
-                  </select>
-                </div>
+              {/* Collapsible Advanced Filters */}
+              {showAdvancedAttendeeFilters && (
+                <div className="space-y-3 pt-3 border-t border-stone-200/80 animate-in fade-in">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                        Filtrar por Nome
+                      </label>
+                      <input
+                        type="text"
+                        value={attendeeNameFilter}
+                        onChange={(e) => setAttendeeNameFilter(e.target.value)}
+                        placeholder="Nome do participante..."
+                        aria-label="Filtrar participante pelo nome"
+                        className={`w-full px-3 py-2 text-base sm:text-xs rounded-lg border focus:outline-none focus:ring-1 ${theme.input}`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                        Filtrar por E-mail
+                      </label>
+                      <input
+                        type="text"
+                        value={attendeeEmailFilter}
+                        onChange={(e) => setAttendeeEmailFilter(e.target.value)}
+                        placeholder="E-mail de inscrição..."
+                        aria-label="Filtrar participante pelo e-mail de inscrição"
+                        className={`w-full px-3 py-2 text-base sm:text-xs rounded-lg border focus:outline-none focus:ring-1 ${theme.input}`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                        Número de Inscrição
+                      </label>
+                      <input
+                        type="text"
+                        value={attendeeCodeFilter}
+                        onChange={(e) => setAttendeeCodeFilter(e.target.value)}
+                        placeholder="Ex: CAR-SM-..."
+                        aria-label="Filtrar participante pelo número de inscrição"
+                        className={`w-full px-3 py-2 text-base sm:text-xs font-mono rounded-lg border focus:outline-none focus:ring-1 ${theme.input}`}
+                      />
+                    </div>
+                  </div>
 
-                <div>
-                  <select
-                    value={filterStatus}
-                    onChange={(e) => setFilterStatus(e.target.value)}
-                    className={`w-full px-3 py-1.5 text-xs rounded-md border focus:outline-none focus:ring-1 transition-colors ${theme.input}`}
-                  >
-                    <option value="all">Todos os Status (Check-in)</option>
-                    <option value="confirmada" className={isDarkMode ? 'bg-[#06151c] text-stone-100' : 'bg-white text-stone-900'}>Fazer Check-in (Pendente)</option>
-                    <option value="presente" className={isDarkMode ? 'bg-[#06151c] text-stone-100' : 'bg-white text-stone-900'}>Credenciado (Presente)</option>
-                    <option value="cancelada" className={isDarkMode ? 'bg-[#06151c] text-stone-100' : 'bg-white text-stone-900'}>Cancelada</option>
-                  </select>
-                </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <select
+                      value={filterCity}
+                      onChange={(e) => setFilterCity(e.target.value)}
+                      className={`w-full px-3 py-2 text-base sm:text-xs rounded-lg border focus:outline-none focus:ring-1 ${theme.input}`}
+                    >
+                      <option value="all">Todos os Municípios</option>
+                      {REGIONAL_CITIES.map((c) => (
+                        <option key={c} value={c} className="bg-white text-stone-900">
+                          {c}
+                        </option>
+                      ))}
+                    </select>
 
-                <div>
-                  <select
-                    value={filterRole}
-                    onChange={(e) => setFilterRole(e.target.value)}
-                    className={`w-full px-3 py-1.5 text-xs rounded-md border focus:outline-none focus:ring-1 transition-colors ${theme.input}`}
-                  >
-                    <option value="all">Todas as Funções</option>
-                    {PROFESSIONAL_ROLES.map((r) => (
-                      <option key={r} value={r} className={isDarkMode ? 'bg-[#06151c] text-stone-100' : 'bg-white text-stone-900'}>{r}</option>
-                    ))}
-                  </select>
-                </div>
+                    <select
+                      value={filterRole}
+                      onChange={(e) => setFilterRole(e.target.value)}
+                      className={`w-full px-3 py-2 text-base sm:text-xs rounded-lg border focus:outline-none focus:ring-1 ${theme.input}`}
+                    >
+                      <option value="all">Todas as Funções</option>
+                      {PROFESSIONAL_ROLES.map((r) => (
+                        <option key={r} value={r} className="bg-white text-stone-900">
+                          {r}
+                        </option>
+                      ))}
+                    </select>
 
-                <div>
-                  <select
-                    value={filterSusCareLevel}
-                    onChange={(e) => setFilterSusCareLevel(e.target.value)}
-                    className={`w-full px-3 py-1.5 text-xs rounded-md border focus:outline-none focus:ring-1 transition-colors ${theme.input}`}
-                  >
-                    <option value="all">Todos os Vínculos SUS</option>
-                    {SUS_CARE_LEVEL_LIST.map((lvl) => (
-                      <option key={lvl} value={lvl} className={isDarkMode ? 'bg-[#06151c] text-stone-100' : 'bg-white text-stone-900'}>
-                        {lvl.split('/')[0]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                    <select
+                      value={filterSusCareLevel}
+                      onChange={(e) => setFilterSusCareLevel(e.target.value)}
+                      className={`w-full px-3 py-2 text-base sm:text-xs rounded-lg border focus:outline-none focus:ring-1 ${theme.input}`}
+                    >
+                      <option value="all">Todos os Vínculos SUS</option>
+                      {SUS_CARE_LEVEL_LIST.map((lvl) => (
+                        <option key={lvl} value={lvl} className="bg-white text-stone-900">
+                          {lvl.split('/')[0]}
+                        </option>
+                      ))}
+                    </select>
 
-                <div>
-                  <select
-                    value={filterOrigin}
-                    onChange={(e) => setFilterOrigin(e.target.value as any)}
-                    className={`w-full px-3 py-1.5 text-xs rounded-md border focus:outline-none focus:ring-1 transition-colors ${theme.input}`}
-                  >
-                    <option value="all">Todas as Origens ({totalRegistrations})</option>
-                    <option value="portal">Apenas Portal Oficial ({portalCount})</option>
-                    <option value="google_forms">Apenas Google Forms ({googleFormsCount})</option>
-                  </select>
+                    <select
+                      value={filterOrigin}
+                      onChange={(e) => setFilterOrigin(e.target.value as any)}
+                      className={`w-full px-3 py-2 text-base sm:text-xs rounded-lg border focus:outline-none focus:ring-1 ${theme.input}`}
+                    >
+                      <option value="all">Todas as Origens ({totalRegistrations})</option>
+                      <option value="portal">Apenas Portal Oficial ({portalCount})</option>
+                      <option value="google_forms">Apenas Google Forms ({googleFormsCount})</option>
+                    </select>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {emailResendToast && (
@@ -3920,15 +4126,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     : 'bg-amber-50 border-amber-200 text-amber-900'
                 }`}
               >
-                <div className="flex items-start gap-2">
+                <div className="flex items-start gap-2 min-w-0">
                   <Mail className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{emailResendToast.message}</span>
+                  <span className="break-words">{emailResendToast.message}</span>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   {emailResendToast.mailtoHref && (
                     <a
                       href={emailResendToast.mailtoHref}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0a3641] text-white font-bold hover:bg-[#028090] transition-colors"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0a3641] text-white font-bold hover:bg-[#028090] transition-colors"
                     >
                       <Send className="w-3 h-3" />
                       <span>Abrir App de E-mail</span>
@@ -3949,28 +4155,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="p-4 rounded-xl border-2 border-amber-300 bg-amber-50 text-amber-950 space-y-3">
                 <div className="flex items-start gap-2.5 text-xs">
                   <CloudOff className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                  <div>
+                  <div className="min-w-0">
                     <div className="font-extrabold text-sm text-amber-950">
-                      Conecte a conta Google oficial para carregar os inscritos da nuvem
+                      Conecte a conta Google oficial para fazer Check-in na nuvem
                     </div>
                     <p className="mt-0.5 leading-relaxed">
-                      Os inscritos ficam protegidos na nuvem (Firebase). Para visualizá-los neste navegador/celular, conecte a conta oficial <strong className="font-mono">farmaciademinas.marketing@gmail.com</strong>.
+                      Os inscritos ficam protegidos na nuvem (Firebase). Conecte a conta oficial <strong className="font-mono break-all">farmaciademinas.marketing@gmail.com</strong> neste aparelho para liberar o check-in.
                     </p>
                   </div>
                 </div>
                 {onConnectFirebaseAdmin && (
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2">
                     <button
                       type="button"
                       onClick={() => onConnectFirebaseAdmin()}
-                      className="px-4 py-2 text-xs font-extrabold text-white bg-[#0a3641] hover:bg-[#0f4b59] rounded-xl cursor-pointer transition-colors"
+                      className="px-4 py-2.5 text-xs font-extrabold text-white bg-[#0a3641] hover:bg-[#0f4b59] rounded-xl cursor-pointer transition-colors text-center"
                     >
                       Conectar com Google Agora
                     </button>
                     <button
                       type="button"
                       onClick={() => onConnectFirebaseAdmin({ preferRedirect: true })}
-                      className="px-3.5 py-2 text-xs font-bold text-[#0a3641] bg-white hover:bg-amber-100 border border-amber-300 rounded-xl cursor-pointer transition-colors"
+                      className="px-3.5 py-2.5 text-xs font-bold text-[#0a3641] bg-white hover:bg-amber-100 border border-amber-300 rounded-xl cursor-pointer transition-colors text-center"
                     >
                       Modo Celular (Redirecionar)
                     </button>
@@ -3988,356 +4194,470 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     : 'bg-rose-50 border-rose-200 text-rose-900'
                 }`}
               >
-                <span>{statusUpdateFeedback.message}</span>
+                <span className="break-words min-w-0">{statusUpdateFeedback.message}</span>
                 <button
                   type="button"
                   onClick={() => setStatusUpdateFeedback(null)}
-                  className="px-2 py-0.5 text-[11px] font-bold rounded hover:bg-black/5 cursor-pointer"
+                  className="px-2 py-1 text-[11px] font-bold rounded hover:bg-black/5 cursor-pointer shrink-0"
                 >
                   Fechar
                 </button>
               </div>
             )}
 
-            {/* Mobile & Tablet View: Responsive Attendee Cards (Smartphones & Tablets) */}
-            <div className="block xl:hidden space-y-3">
+            {/* Paginação superior — Inscritos */}
+            {renderPaginationBar({
+              currentPage: safeAttendeesPage,
+              totalPages: totalAttendeePages,
+              totalItems: filteredAttendees.length,
+              pageSize: attendeesPerPage,
+              itemLabel: 'participante(s)',
+              onPageChange: setAttendeesPage,
+              onPageSizeChange: setAttendeesPerPage,
+              compact: true
+            })}
+
+            {/* Mobile (1 col) & Tablet (2 cols) Check-in Cards — Fast 1-Tap Touch Ergonomics */}
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:hidden gap-3">
               {filteredAttendees.length === 0 ? (
-                <div className={`p-8 text-center text-xs rounded-xl border ${theme.subCard} ${theme.textMuted}`}>
+                <div className={`col-span-full p-8 text-center text-xs rounded-xl border ${theme.subCard} ${theme.textMuted}`}>
                   Nenhum participante encontrado com os filtros atuais.
                 </div>
               ) : (
-                filteredAttendees.map((reg) => (
-                  <div
-                    key={reg.id}
-                    className="p-4 rounded-xl border border-stone-200 bg-white shadow-2xs space-y-3"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
-                      <div className="min-w-0">
-                        <span className="font-mono text-[10px] font-bold text-[#ea7a38] uppercase block">
-                          Código: {reg.code}
-                        </span>
-                        <h4 className="text-sm font-bold text-[#0a3641] leading-tight break-words">
-                          {reg.fullName}
-                        </h4>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-                          <span className="text-[11px] font-mono text-stone-500">
-                            CPF: {reg.cpf}
-                          </span>
-                          {reg.origin === 'google_forms' ? (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-purple-100 text-purple-800 border border-purple-200" title="Inscrição originada via Google Forms">
-                              <FileSpreadsheet className="w-2.5 h-2.5" />
-                              Google Forms
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-full text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200" title="Inscrição direta via Portal Web">
-                              Portal SUS
-                            </span>
-                          )}
-                        </div>
-                        {reg.email ? (
-                          <div className="flex items-center gap-1.5 mt-1.5 text-[11px] text-teal-900 font-mono break-all bg-teal-50 px-2 py-1 rounded-lg border border-teal-200/70" title={`E-mail cadastrado: ${reg.email}`}>
-                            <Mail className="w-3 h-3 text-teal-600 shrink-0" />
-                            <span className="font-semibold">{reg.email}</span>
-                          </div>
-                        ) : (
-                          <div className="text-[10px] text-stone-400 italic mt-0.5 font-mono">(sem e-mail cadastrado)</div>
-                        )}
-                      </div>
+                paginatedAttendees.map((reg) => {
+                  const isBusy = updatingStatusRegId === reg.id;
+                  const canEdit = Boolean(firebaseSyncState?.isVerifiedAdmin) && !isBusy;
+                  const isPresent = reg.status === 'presente';
 
-                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                        {reg.phone && (
-                          <a
-                            href={createWhatsAppChatUrl(
-                              reg.phone,
-                              formatRegistrationWhatsAppMessage(reg, config)
+                  return (
+                    <div
+                      key={reg.id}
+                      className={`p-3.5 sm:p-4 rounded-2xl border bg-white shadow-2xs flex flex-col justify-between gap-3 min-w-0 transition-colors ${
+                        isPresent
+                          ? 'border-emerald-300 bg-emerald-50/20'
+                          : reg.status === 'cancelada'
+                            ? 'border-rose-200 bg-rose-50/15'
+                            : 'border-stone-200'
+                      }`}
+                    >
+                      {/* Card Top: Code, Status Pill, Name & Metadata */}
+                      <div className="space-y-2 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            <span className="font-mono text-[11px] font-extrabold text-[#ea7a38] uppercase">
+                              {reg.code}
+                            </span>
+                            {reg.origin === 'google_forms' ? (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
+                                <FileSpreadsheet className="w-2.5 h-2.5" />
+                                Forms
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                Portal
+                              </span>
                             )}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 cursor-pointer transition-colors"
-                            title="Disparar Comprovante e Lembrete no WhatsApp do Participante"
+                          </div>
+
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 border ${
+                              isPresent
+                                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                : reg.status === 'cancelada'
+                                  ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                  : 'bg-amber-100 text-amber-800 border-amber-300'
+                            }`}
                           >
-                            <Smartphone className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>WhatsApp</span>
-                          </a>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => handleManagerResendConfirmationEmail(reg)}
-                          disabled={resendingEmailRegId === reg.id}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-xs font-semibold text-[#0a3641] cursor-pointer disabled:opacity-60"
-                          title="Reenviar E-mail de Confirmação (Programa + Nº de Participante)"
-                        >
-                          <Mail className={`w-3.5 h-3.5 text-[#028090] ${resendingEmailRegId === reg.id ? 'animate-pulse' : ''}`} />
-                          <span>{resendingEmailRegId === reg.id ? 'Enviando...' : 'E-mail'}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => setSelectedBadgeAttendee(reg)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-stone-200 hover:bg-stone-50 text-xs font-semibold text-stone-700 cursor-pointer"
-                          title="Imprimir Crachá Oficial"
-                        >
-                          <Printer className="w-3.5 h-3.5 text-[#0a3641]" />
-                          <span>Crachá</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteAttendeeImmediate(reg)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-bold text-rose-700 cursor-pointer transition-colors"
-                          title="Deletar Participante imediatamente (libera vaga)"
-                        >
-                          <Trash2 className="w-3.5 h-3.5 text-rose-600" />
-                          <span>Deletar</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="text-xs text-stone-600 bg-stone-50 p-2.5 rounded-lg border border-stone-100 space-y-1">
-                      <div><strong className="text-stone-800">Município:</strong> {reg.city}</div>
-                      <div><strong className="text-stone-800">Ocupação:</strong> {reg.professionalRole}</div>
-                      <div className="break-words"><strong className="text-stone-800">Instituição:</strong> {reg.institution}</div>
-                      {reg.susCareLevel && (
-                        <div><strong className="text-stone-800">Vínculo:</strong> <span className="text-[#0a3641] font-medium">{reg.susCareLevel.split('/')[0]}</span></div>
-                      )}
-                      {(reg.instagram || reg.linkedin || reg.otherSocial) && (
-                        <div className="flex flex-wrap items-center gap-2 pt-1 mt-1 border-t border-stone-200/60">
-                          {reg.instagram && (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-mono text-pink-700 bg-pink-50 px-2 py-0.5 rounded">
-                              <Instagram className="w-3 h-3" /> {reg.instagram}
-                            </span>
-                          )}
-                          {(reg.linkedin || reg.otherSocial) && (
-                            <span className="inline-flex items-center gap-1 text-[11px] text-blue-700 bg-blue-50 px-2 py-0.5 rounded break-all">
-                              <Globe className="w-3 h-3 shrink-0" /> {reg.linkedin || reg.otherSocial}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="pt-2 border-t border-stone-100 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-col gap-1">
-                        <select
-                          value={reg.status}
-                          disabled={!firebaseSyncState?.isVerifiedAdmin || updatingStatusRegId === reg.id}
-                          onChange={(e) => {
-                            const newStatus = e.target.value as 'confirmada' | 'presente' | 'cancelada';
-                            handleStatusSelectChange(reg, newStatus);
-                          }}
-                          title={
-                            !firebaseSyncState?.isVerifiedAdmin
-                              ? 'Conecte a conta Google oficial do gestor para registrar presença no Firestore.'
-                              : 'Alterar status e credenciamento no Firestore'
-                          }
-                          className={`px-3 py-1.5 text-xs font-bold rounded-lg border focus:outline-none transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
-                            firebaseSyncState?.isVerifiedAdmin ? 'cursor-pointer' : 'cursor-not-allowed'
-                          } ${
-                            reg.status === 'presente'
-                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                              : reg.status === 'cancelada'
-                              ? 'bg-rose-100 text-rose-800 border-rose-300'
-                              : 'bg-amber-100 text-amber-800 border-amber-300'
-                          }`}
-                        >
-                          <option value="confirmada">Fazer Check-in (Pendente)</option>
-                          <option value="presente">Credenciado (Presente)</option>
-                          <option value="cancelada">Cancelada</option>
-                        </select>
-
-                        {reg.status === 'presente' && reg.certificateIssued ? (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700">
-                              <Award className="w-3 h-3 shrink-0" />
-                              <span>Certificado Liberado</span>
-                            </span>
-                            {onToggleCertificateIssued && (
-                              <button
-                                type="button"
-                                onClick={() => handleAttendeeCertificateToggle(reg)}
-                                disabled={!firebaseSyncState?.isVerifiedAdmin || updatingStatusRegId === reg.id}
-                                className="px-2 py-0.5 rounded text-[10px] font-bold bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-200 cursor-pointer disabled:opacity-50"
-                              >
-                                Bloquear
-                              </button>
-                            )}
-                            {onPreviewCertificate && (
-                              <button
-                                type="button"
-                                onClick={() => onPreviewCertificate(reg)}
-                                className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 hover:bg-teal-100 text-[#0a3641] border border-teal-200 cursor-pointer"
-                              >
-                                Ver Certificado
-                              </button>
-                            )}
-                          </div>
-                        ) : reg.status === 'presente' ? (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-700">
-                              <Lock className="w-3 h-3 shrink-0" />
-                              <span>Presente · Certificado não liberado</span>
-                            </span>
-                            {onToggleCertificateIssued && (
-                              <button
-                                type="button"
-                                onClick={() => handleAttendeeCertificateToggle(reg)}
-                                disabled={!firebaseSyncState?.isVerifiedAdmin || updatingStatusRegId === reg.id}
-                                className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#0a3641] hover:bg-[#028090] text-white cursor-pointer disabled:opacity-50"
-                              >
-                                Liberar Certificado
-                              </button>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700">
-                            <Lock className="w-3 h-3 shrink-0" />
-                            <span>Certificado Bloqueado (Requer Check-in)</span>
+                            {isPresent ? 'Presente' : reg.status === 'cancelada' ? 'Cancelada' : 'Pendente'}
                           </span>
-                        )}
+                        </div>
+
+                        <div className="min-w-0">
+                          <h4 className="text-sm sm:text-base font-extrabold text-[#0a3641] leading-snug break-words">
+                            {reg.fullName}
+                          </h4>
+                          <div className="text-[11px] font-mono text-stone-500 mt-0.5">
+                            CPF: {reg.cpf}
+                            {reg.phone ? ` · ${reg.phone}` : ''}
+                          </div>
+                        </div>
+
+                        {/* Compact Details Box */}
+                        <div className="text-xs text-stone-700 bg-stone-50 p-2.5 rounded-xl border border-stone-200/70 space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span className="font-bold text-[#0a3641]">{reg.city}</span>
+                            <span className="text-stone-400">·</span>
+                            <span className="font-medium break-words">{reg.professionalRole}</span>
+                          </div>
+                          <div className="text-[11px] text-stone-600 break-words">
+                            {reg.institution}
+                            {reg.susCareLevel ? ` · ${reg.susCareLevel.split('/')[0].trim()}` : ''}
+                          </div>
+                          {reg.email ? (
+                            <div
+                              title={`E-mail cadastrado: ${reg.email}`}
+                              className="flex items-center gap-1.5 text-[11px] text-teal-900 font-mono break-all pt-0.5"
+                            >
+                              <Mail className="w-3 h-3 text-teal-600 shrink-0" />
+                              <span>{reg.email}</span>
+                            </div>
+                          ) : null}
+                          {(reg.instagram || reg.linkedin || reg.otherSocial) && (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-stone-200/70">
+                              {reg.instagram && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-mono text-pink-700 bg-pink-50 px-1.5 py-0.5 rounded border border-pink-200">
+                                  <Instagram className="w-2.5 h-2.5 shrink-0" />
+                                  <span className="truncate max-w-[140px]">{reg.instagram}</span>
+                                </span>
+                              )}
+                              {(reg.linkedin || reg.otherSocial) && (
+                                <span className="inline-flex items-center gap-1 text-[10px] text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200 break-all">
+                                  <Globe className="w-2.5 h-2.5 shrink-0" />
+                                  <span>{reg.linkedin || reg.otherSocial}</span>
+                                </span>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
 
-                      {reg.checkedInAt && reg.status === 'presente' && (
-                        <div className="text-[10px] font-mono text-emerald-700 font-bold flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                          <span>Check-in: {new Date(reg.checkedInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                      {/* PRIMARY CHECK-IN ZONE (Botão único de Status & Check-in) */}
+                      <div className="space-y-2 pt-2 border-t border-stone-100">
+                        <div className="relative">
+                          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 flex items-center">
+                            {isBusy ? (
+                              <Loader2
+                                className={`w-4 h-4 animate-spin ${
+                                  isPresent ? 'text-white' : reg.status === 'cancelada' ? 'text-rose-700' : 'text-amber-800'
+                                }`}
+                              />
+                            ) : isPresent ? (
+                              <CheckCircle2 className="w-4 h-4 text-white" />
+                            ) : reg.status === 'cancelada' ? (
+                              <Ban className="w-4 h-4 text-rose-700" />
+                            ) : (
+                              <UserCheck className="w-4 h-4 text-amber-800" />
+                            )}
+                          </span>
+
+                          <select
+                            value={reg.status}
+                            disabled={!firebaseSyncState?.isVerifiedAdmin || updatingStatusRegId === reg.id}
+                            onChange={(e) => {
+                              const newStatus = e.target.value as 'confirmada' | 'presente' | 'cancelada';
+                              handleStatusSelectChange(reg, newStatus);
+                            }}
+                            aria-label="Alterar status e check-in do participante"
+                            title={
+                              !firebaseSyncState?.isVerifiedAdmin
+                                ? 'Conecte a conta Google oficial do gestor para registrar presença no Firestore.'
+                                : 'Clique para selecionar: Pendente, Presente (Check-in) ou Cancelada'
+                            }
+                            className={`w-full appearance-none pl-9 pr-9 py-2.5 min-h-[44px] text-base sm:text-xs font-extrabold rounded-xl border shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#0a3641]/30 transition-colors disabled:opacity-55 disabled:cursor-not-allowed ${
+                              canEdit ? 'cursor-pointer' : 'cursor-not-allowed'
+                            } ${
+                              isPresent
+                                ? 'bg-emerald-600 text-white border-emerald-700 hover:bg-emerald-700'
+                                : reg.status === 'cancelada'
+                                  ? 'bg-rose-50 text-rose-800 border-rose-300 hover:bg-rose-100'
+                                  : 'bg-amber-50 text-amber-950 border-amber-300 hover:bg-amber-100'
+                            }`}
+                          >
+                            <option value="confirmada" className="bg-white text-stone-900">
+                              {isBusy ? 'Salvando...' : 'Pendente (Aguardando Check-in)'}
+                            </option>
+                            <option value="presente" className="bg-white text-stone-900">
+                              {isBusy ? 'Salvando...' : 'Presente (Check-in Confirmado)'}
+                            </option>
+                            <option value="cancelada" className="bg-white text-stone-900">
+                              Cancelada
+                            </option>
+                          </select>
+
+                          <ChevronDown
+                            className={`pointer-events-none w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 ${
+                              isPresent ? 'text-white/90' : reg.status === 'cancelada' ? 'text-rose-700' : 'text-amber-900'
+                            }`}
+                          />
                         </div>
-                      )}
+
+                        {isPresent && reg.checkedInAt && (
+                          <div className="flex items-center gap-1.5 text-[10.5px] font-mono text-emerald-700 px-1">
+                            <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                            <span>
+                              Check-in confirmado às{' '}
+                              {new Date(reg.checkedInAt).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit'
+                              })}
+                            </span>
+                          </div>
+                        )}
+
+                        {isPresent && (
+                          <div className="space-y-2">
+                            {/* Certificate Quick Row */}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {reg.certificateIssued ? (
+                                <>
+                                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 mr-auto">
+                                    <Award className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Certificado Liberado</span>
+                                  </span>
+                                  {onPreviewCertificate && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onPreviewCertificate(reg)}
+                                      className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-teal-50 hover:bg-teal-100 text-[#0a3641] border border-teal-200 cursor-pointer"
+                                    >
+                                      Ver PDF
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => copyCertificateDirectLink(reg)}
+                                    className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-pointer"
+                                  >
+                                    Copiar Link
+                                  </button>
+                                </>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700">
+                                  <Lock className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Aguardando liberação geral (aba Certificados)</span>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Secondary Action Buttons — Clean Responsive 2x2 / 4-col Grid */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1">
+                          {reg.phone ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setWhatsappComposerTarget({
+                                  name: reg.fullName,
+                                  phone: reg.phone,
+                                  code: reg.code,
+                                  city: reg.city,
+                                  registration: reg
+                                })
+                              }
+                              className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 min-h-[38px] rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-bold text-emerald-800 cursor-pointer transition-colors"
+                            >
+                              <Smartphone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                              <span>WhatsApp</span>
+                            </button>
+                          ) : (
+                            <div className="inline-flex items-center justify-center px-2 py-2 min-h-[38px] rounded-xl border border-stone-200 bg-stone-50 text-[11px] text-stone-400">
+                              Sem Tel.
+                            </div>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => handleManagerResendConfirmationEmail(reg)}
+                            disabled={resendingEmailRegId === reg.id}
+                            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 min-h-[38px] rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-xs font-bold text-[#0a3641] cursor-pointer disabled:opacity-60"
+                          >
+                            <Mail className={`w-3.5 h-3.5 text-[#028090] shrink-0 ${resendingEmailRegId === reg.id ? 'animate-pulse' : ''}`} />
+                            <span>{resendingEmailRegId === reg.id ? '...' : 'E-mail'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setSelectedBadgeAttendee(reg)}
+                            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 min-h-[38px] rounded-xl border border-stone-200 bg-stone-50 hover:bg-stone-100 text-xs font-bold text-stone-700 cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5 text-[#0a3641] shrink-0" />
+                            <span>Crachá</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAttendeeImmediate(reg)}
+                            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-2 min-h-[38px] rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-bold text-rose-700 cursor-pointer transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                            <span>Deletar</span>
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
 
-            {/* Desktop View: Complete Formal Table */}
-            <div className="hidden xl:block overflow-x-auto rounded-xl border border-stone-200">
-              <table className="w-full text-left text-xs">
+            {/* Desktop View (xl: >= 1280px): Compact 4-Column Table — ZERO Horizontal Scroll */}
+            <div className="hidden xl:block rounded-xl border border-stone-200 overflow-hidden">
+              <table className="w-full table-fixed text-left text-xs">
                 <thead className={`border-b font-bold uppercase tracking-wider font-mono ${theme.tableHead}`}>
                   <tr>
-                    <th className="py-3 px-4">Código</th>
-                    <th className="py-3 px-4">Participante & Redes</th>
-                    <th className="py-3 px-4">Município</th>
-                    <th className="py-3 px-4">Cargo / Instituição</th>
-                    <th className="py-3 px-4">Nível de Atenção SUS</th>
-                    <th className="py-3 px-4">Status & Presença</th>
-                    <th className="py-3 px-4 text-right">Ações</th>
+                    <th className="py-3 px-3.5 w-[33%]">Participante &amp; Contato</th>
+                    <th className="py-3 px-3.5 w-[24%]">Município &amp; Atuação SUS</th>
+                    <th className="py-3 px-3.5 w-[26%]">Check-in &amp; Certificado</th>
+                    <th className="py-3 px-3.5 w-[17%] text-right">Ações</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
                   {filteredAttendees.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className={`py-8 text-center ${theme.textMuted}`}>
+                      <td colSpan={4} className={`py-8 text-center ${theme.textMuted}`}>
                         Nenhum participante encontrado com os filtros atuais.
                       </td>
                     </tr>
                   ) : (
-                    filteredAttendees.map((reg) => {
+                    paginatedAttendees.map((reg) => {
+                      const isBusy = updatingStatusRegId === reg.id;
+                      const canEdit = Boolean(firebaseSyncState?.isVerifiedAdmin) && !isBusy;
+                      const isPresent = reg.status === 'presente';
+
                       return (
-                        <tr key={reg.id} className="hover:bg-stone-50 border-stone-100 text-stone-800 transition-colors">
-                          <td className="py-3 px-4 font-mono font-bold text-[#0a3641]">
-                            {reg.code}
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-2">
-                              <span className="font-bold text-stone-900">{reg.fullName}</span>
+                        <tr
+                          key={reg.id}
+                          className={`hover:bg-stone-50 border-stone-100 text-stone-800 transition-colors align-top ${
+                            isPresent ? 'bg-emerald-50/20' : ''
+                          }`}
+                        >
+                          {/* Col 1: Participant, Code, CPF, Email & Socials */}
+                          <td className="py-3 px-3.5 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                              <span className="font-mono text-[11px] font-extrabold text-[#ea7a38]">
+                                {reg.code}
+                              </span>
                               {reg.origin === 'google_forms' ? (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200" title="Inscrição originada via Google Forms">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
                                   <FileSpreadsheet className="w-2.5 h-2.5" />
                                   Google Forms
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200" title="Inscrição direta via Portal Web">
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
                                   Portal SUS
                                 </span>
                               )}
                             </div>
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-0.5">
+                            <div className="font-bold text-stone-900 text-[13px] leading-snug break-words">
+                              {reg.fullName}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1">
                               <span className={`text-[11px] font-mono ${theme.textMuted}`}>CPF: {reg.cpf}</span>
                               {reg.email ? (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-mono text-teal-900 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200/80 font-medium" title={`E-mail oficial de cadastro: ${reg.email}`}>
+                                <span
+                                  className="inline-flex items-center gap-1 text-[10.5px] font-mono text-teal-900 bg-teal-50 px-1.5 py-0.5 rounded border border-teal-200/80 font-medium max-w-full truncate"
+                                  title={`E-mail oficial de cadastro: ${reg.email}`}
+                                >
                                   <Mail className="w-2.5 h-2.5 text-teal-600 shrink-0" />
-                                  <span>{reg.email}</span>
+                                  <span className="truncate">{reg.email}</span>
                                 </span>
                               ) : (
                                 <span className="text-[10px] text-stone-400 italic font-mono">(sem e-mail)</span>
                               )}
                             </div>
-                            {/* Redes Sociais */}
                             {(reg.instagram || reg.linkedin || reg.otherSocial) && (
-                              <div className="flex flex-wrap items-center gap-2 mt-1">
+                              <div className="flex flex-wrap items-center gap-1.5 mt-1">
                                 {reg.instagram && (
-                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-mono font-medium text-pink-700 bg-pink-50 px-1.5 py-0.2 rounded border border-pink-200">
-                                    <Instagram className="w-2.5 h-2.5" />
-                                    <span>{reg.instagram}</span>
+                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-mono font-medium text-pink-700 bg-pink-50 px-1.5 py-0.2 rounded border border-pink-200 max-w-[140px]">
+                                    <Instagram className="w-2.5 h-2.5 shrink-0" />
+                                    <span className="truncate">{reg.instagram}</span>
                                   </span>
                                 )}
                                 {(reg.linkedin || reg.otherSocial) && (
-                                  <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-blue-700 bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">
-                                    <Globe className="w-2.5 h-2.5" />
-                                    <span>Currículo / Rede / Site</span>
+                                  <span
+                                    title={reg.linkedin || reg.otherSocial}
+                                    className="inline-flex items-center gap-0.5 text-[10px] font-medium text-blue-700 bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200 max-w-[190px]"
+                                  >
+                                    <Globe className="w-2.5 h-2.5 shrink-0" />
+                                    <span className="truncate">{reg.linkedin || reg.otherSocial}</span>
                                   </span>
                                 )}
                               </div>
                             )}
                           </td>
-                          <td className="py-3 px-4 font-medium text-stone-700">
-                            {reg.city}
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="font-medium text-stone-800">{reg.professionalRole}</div>
-                            <div className={`text-[11px] truncate max-w-xs ${theme.textMuted}`}>{reg.institution}</div>
-                          </td>
-                          <td className="py-3 px-4">
-                            <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-[#e2f0f2] text-[#0a3641] border border-[#028090]/20">
+
+                          {/* Col 2: City, Role, Institution & SUS Care Level */}
+                          <td className="py-3 px-3.5 min-w-0">
+                            <div className="font-bold text-[#0a3641]">{reg.city}</div>
+                            <div className="font-medium text-stone-800 break-words leading-snug mt-0.5">
+                              {reg.professionalRole}
+                            </div>
+                            <div className={`text-[11px] break-words leading-snug mt-0.5 ${theme.textMuted}`}>
+                              {reg.institution}
+                            </div>
+                            <span className="inline-block mt-1.5 px-2 py-0.5 rounded text-[10px] font-bold bg-[#e2f0f2] text-[#0a3641] border border-[#028090]/20 max-w-full truncate">
                               {reg.susCareLevel ? reg.susCareLevel.split('/')[0] : 'Atenção Primária'}
                             </span>
                           </td>
-                          <td className="py-3 px-4">
-                            <div className="flex flex-col gap-1.5">
-                              <select
-                                value={reg.status}
-                                disabled={!firebaseSyncState?.isVerifiedAdmin || updatingStatusRegId === reg.id}
-                                onChange={(e) => {
-                                  const newStatus = e.target.value as 'confirmada' | 'presente' | 'cancelada';
-                                  handleStatusSelectChange(reg, newStatus);
-                                }}
-                                aria-label="Editar status e presença do participante"
-                                title={
-                                  !firebaseSyncState?.isVerifiedAdmin
-                                    ? 'Conecte a conta Google oficial do gestor para registrar presença no Firestore.'
-                                    : 'Alterar status e credenciamento no Firestore'
-                                }
-                                className={`px-2.5 py-1 text-xs font-bold rounded-lg border focus:outline-none transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
-                                  firebaseSyncState?.isVerifiedAdmin ? 'cursor-pointer' : 'cursor-not-allowed'
-                                } ${
-                                  reg.status === 'presente'
-                                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300 hover:bg-emerald-200'
-                                    : reg.status === 'cancelada'
-                                    ? 'bg-rose-100 text-rose-800 border-rose-300 hover:bg-rose-200'
-                                    : 'bg-amber-100 text-amber-800 border-amber-300 hover:bg-amber-200'
-                                }`}
-                              >
-                                <option value="confirmada">Fazer Check-in (Pendente)</option>
-                                <option value="presente">Credenciado (Presente)</option>
-                                <option value="cancelada">Cancelada</option>
-                              </select>
 
-                              {reg.status === 'presente' && reg.certificateIssued ? (
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <div className="text-[10px] font-bold text-emerald-700 flex items-center gap-1">
-                                    <Award className="w-3 h-3 shrink-0" />
-                                    <span>Certificado Liberado</span>
-                                  </div>
-                                  {onToggleCertificateIssued && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleAttendeeCertificateToggle(reg)}
-                                      disabled={!firebaseSyncState?.isVerifiedAdmin || updatingStatusRegId === reg.id}
-                                      className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-stone-100 hover:bg-stone-200 text-stone-700 border border-stone-200 cursor-pointer disabled:opacity-50"
-                                    >
-                                      Bloquear
-                                    </button>
+                          {/* Col 3: Botão único de Check-in / Status + Controles de Certificado */}
+                          <td className="py-3 px-3.5 min-w-0">
+                            <div className="flex flex-col gap-1.5">
+                              <div className="relative">
+                                <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 flex items-center">
+                                  {isBusy ? (
+                                    <Loader2
+                                      className={`w-3.5 h-3.5 animate-spin ${
+                                        isPresent ? 'text-white' : reg.status === 'cancelada' ? 'text-rose-700' : 'text-amber-800'
+                                      }`}
+                                    />
+                                  ) : isPresent ? (
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-white" />
+                                  ) : reg.status === 'cancelada' ? (
+                                    <Ban className="w-3.5 h-3.5 text-rose-700" />
+                                  ) : (
+                                    <UserCheck className="w-3.5 h-3.5 text-amber-800" />
                                   )}
+                                </span>
+
+                                <select
+                                  value={reg.status}
+                                  disabled={!firebaseSyncState?.isVerifiedAdmin || updatingStatusRegId === reg.id}
+                                  onChange={(e) => {
+                                    const newStatus = e.target.value as 'confirmada' | 'presente' | 'cancelada';
+                                    handleStatusSelectChange(reg, newStatus);
+                                  }}
+                                  aria-label="Editar status e presença do participante"
+                                  title={
+                                    !firebaseSyncState?.isVerifiedAdmin
+                                      ? 'Conecte a conta Google oficial do gestor para registrar presença no Firestore.'
+                                      : 'Alterar status e credenciamento no Firestore'
+                                  }
+                                  className={`w-full appearance-none pl-8 pr-8 py-2 text-xs font-extrabold rounded-lg border shadow-2xs focus:outline-none focus:ring-2 focus:ring-[#0a3641]/30 transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
+                                    canEdit ? 'cursor-pointer' : 'cursor-not-allowed'
+                                  } ${
+                                    isPresent
+                                      ? 'bg-emerald-600 text-white border-emerald-700 hover:bg-emerald-700'
+                                      : reg.status === 'cancelada'
+                                        ? 'bg-rose-50 text-rose-800 border-rose-300 hover:bg-rose-100'
+                                        : 'bg-amber-50 text-amber-950 border-amber-300 hover:bg-amber-100'
+                                  }`}
+                                >
+                                  <option value="confirmada" className="bg-white text-stone-900">
+                                    {isBusy ? 'Salvando...' : 'Pendente (Aguardando Check-in)'}
+                                  </option>
+                                  <option value="presente" className="bg-white text-stone-900">
+                                    {isBusy ? 'Salvando...' : 'Presente (Check-in Confirmado)'}
+                                  </option>
+                                  <option value="cancelada" className="bg-white text-stone-900">
+                                    Cancelada
+                                  </option>
+                                </select>
+
+                                <ChevronDown
+                                  className={`pointer-events-none w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 ${
+                                    isPresent ? 'text-white/90' : reg.status === 'cancelada' ? 'text-rose-700' : 'text-amber-900'
+                                  }`}
+                                />
+                              </div>
+
+                              {isPresent && reg.certificateIssued ? (
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <span className="text-[10px] font-bold text-emerald-700 flex items-center gap-1">
+                                    <Award className="w-3 h-3 shrink-0" />
+                                    <span>Certificado OK</span>
+                                  </span>
                                   {onPreviewCertificate && (
                                     <button
                                       type="button"
@@ -4347,23 +4667,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                       Ver
                                     </button>
                                   )}
+                                  <button
+                                    type="button"
+                                    onClick={() => copyCertificateDirectLink(reg)}
+                                    title="Copiar link direto para o participante baixar o certificado"
+                                    className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 cursor-pointer"
+                                  >
+                                    Link
+                                  </button>
                                 </div>
-                              ) : reg.status === 'presente' ? (
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <div className="text-[10px] font-bold text-amber-700 flex items-center gap-1">
-                                    <Lock className="w-3 h-3 shrink-0" />
-                                    <span>Presente · Certificado pendente</span>
-                                  </div>
-                                  {onToggleCertificateIssued && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleAttendeeCertificateToggle(reg)}
-                                      disabled={!firebaseSyncState?.isVerifiedAdmin || updatingStatusRegId === reg.id}
-                                      className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#0a3641] hover:bg-[#028090] text-white cursor-pointer disabled:opacity-50"
-                                    >
-                                      Liberar
-                                    </button>
-                                  )}
+                              ) : isPresent ? (
+                                <div className="text-[10px] font-bold text-amber-700 flex items-center gap-1">
+                                  <Lock className="w-3 h-3 shrink-0" />
+                                  <span>Aguardando liberação geral</span>
                                 </div>
                               ) : (
                                 <div className="text-[10px] font-bold text-rose-700 flex items-center gap-1">
@@ -4372,58 +4688,76 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                                 </div>
                               )}
 
-                              {reg.checkedInAt && reg.status === 'presente' && (
+                              {reg.checkedInAt && isPresent && (
                                 <div className={`text-[10px] font-mono flex items-center gap-1 ${theme.textMuted}`}>
                                   <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
-                                  <span>Check-in: {new Date(reg.checkedInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                                  <span>
+                                    Check-in:{' '}
+                                    {new Date(reg.checkedInAt).toLocaleTimeString([], {
+                                      hour: '2-digit',
+                                      minute: '2-digit'
+                                    })}
+                                  </span>
                                 </div>
                               )}
                             </div>
                           </td>
-                          <td className="py-3 px-4 text-right">
-                            <div className="flex items-center justify-end gap-1.5">
-                              {reg.phone && (
-                                <a
-                                  href={createWhatsAppChatUrl(
-                                    reg.phone,
-                                    formatRegistrationWhatsAppMessage(reg, config)
-                                  )}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200"
-                                  title="Disparar Comprovante e Lembrete via WhatsApp"
+
+                          {/* Col 4: Compact 2x2 Action Grid — Never Overflows 1280px! */}
+                          <td className="py-3 px-3.5 text-right">
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {reg.phone ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setWhatsappComposerTarget({
+                                      name: reg.fullName,
+                                      phone: reg.phone,
+                                      code: reg.code,
+                                      city: reg.city,
+                                      registration: reg
+                                    })
+                                  }
+                                  className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg cursor-pointer transition-colors text-[11px] font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200"
+                                  title="Editar texto e escolher conta do WhatsApp"
                                 >
-                                  <Smartphone className="w-3.5 h-3.5 text-emerald-600" />
-                                  <span>WhatsApp</span>
-                                </a>
+                                  <Smartphone className="w-3 h-3 text-emerald-600 shrink-0" />
+                                  <span>Whats</span>
+                                </button>
+                              ) : (
+                                <span className="inline-flex items-center justify-center px-2 py-1.5 rounded-lg text-[10px] text-stone-400 bg-stone-50 border border-stone-200">
+                                  —
+                                </span>
                               )}
 
                               <button
                                 type="button"
                                 onClick={() => handleManagerResendConfirmationEmail(reg)}
                                 disabled={resendingEmailRegId === reg.id}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors text-xs font-semibold text-[#0a3641] bg-teal-50 hover:bg-teal-100 border border-teal-200 disabled:opacity-60"
-                                title="Reenviar E-mail de Confirmação (Programa + Nº de Participante)"
+                                className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg cursor-pointer transition-colors text-[11px] font-bold text-[#0a3641] bg-teal-50 hover:bg-teal-100 border border-teal-200 disabled:opacity-60"
+                                title="Reenviar E-mail de Confirmação"
                               >
-                                <Mail className={`w-3.5 h-3.5 text-[#028090] ${resendingEmailRegId === reg.id ? 'animate-pulse' : ''}`} />
+                                <Mail className={`w-3 h-3 text-[#028090] shrink-0 ${resendingEmailRegId === reg.id ? 'animate-pulse' : ''}`} />
                                 <span>{resendingEmailRegId === reg.id ? '...' : 'E-mail'}</span>
                               </button>
+
                               <button
                                 type="button"
                                 onClick={() => setSelectedBadgeAttendee(reg)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors text-xs font-semibold text-stone-700 hover:text-[#0a3641] bg-stone-100 hover:bg-stone-200"
+                                className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg cursor-pointer transition-colors text-[11px] font-bold text-stone-700 hover:text-[#0a3641] bg-stone-100 hover:bg-stone-200 border border-stone-200"
                                 title="Imprimir Crachá"
                               >
-                                <Printer className="w-3.5 h-3.5" />
+                                <Printer className="w-3 h-3 shrink-0" />
                                 <span>Crachá</span>
                               </button>
+
                               <button
                                 type="button"
                                 onClick={() => handleDeleteAttendeeImmediate(reg)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200"
+                                className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg cursor-pointer transition-colors text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200"
                                 title="Deletar Participante imediatamente (libera vaga)"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Trash2 className="w-3 h-3 shrink-0" />
                                 <span>Deletar</span>
                               </button>
                             </div>
@@ -4436,8 +4770,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </table>
             </div>
 
+            {/* Paginação inferior — Inscritos */}
+            {renderPaginationBar({
+              currentPage: safeAttendeesPage,
+              totalPages: totalAttendeePages,
+              totalItems: filteredAttendees.length,
+              pageSize: attendeesPerPage,
+              itemLabel: 'participante(s)',
+              onPageChange: setAttendeesPage,
+              onPageSizeChange: setAttendeesPerPage
+            })}
+
           </div>
-        )}
+          );
+        })()}
 
         {/* TAB: PALESTRANTES E CORPO TÉCNICO EDITÁVEL */}
         {activeTab === 'speakers' && (() => {
@@ -4708,6 +5054,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
                           {/* Session Info Badges */}
                           <div className="flex flex-wrap items-center gap-1.5 mb-3">
+                            {spk.sessionGroup !== 'abertura' &&
+                              spk.sessionLabel.toLowerCase().includes('abertura') && (
+                                <span className="px-2 py-0.5 text-[10px] font-bold rounded-md border bg-teal-50 text-teal-800 border-teal-200">
+                                  Mesa de Abertura
+                                </span>
+                              )}
                             <span className={`px-2 py-0.5 text-[10px] font-bold rounded-md border ${badge.bg}`}>
                               {badge.label}
                             </span>
@@ -6023,6 +6375,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             return matchesSearch;
           });
 
+          const totalSubscriberPages = Math.max(1, Math.ceil(filteredSubList.length / subscribersPerPage));
+          const safeSubscribersPage = Math.min(subscribersPage, totalSubscriberPages);
+          const subscriberStartIndex = (safeSubscribersPage - 1) * subscribersPerPage;
+          const paginatedSubList = filteredSubList.slice(
+            subscriberStartIndex,
+            subscriberStartIndex + subscribersPerPage
+          );
+
           const handleDeleteSubscriberClick = async (subId: string) => {
             if (!onDeleteSubscriber || deletingSubscriberId) return;
             setDeletingSubscriberId(subId);
@@ -6210,6 +6570,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </div>
               </div>
 
+              {/* Paginação superior — Assinantes */}
+              {renderPaginationBar({
+                currentPage: safeSubscribersPage,
+                totalPages: totalSubscriberPages,
+                totalItems: filteredSubList.length,
+                pageSize: subscribersPerPage,
+                itemLabel: 'assinante(s)',
+                onPageChange: setSubscribersPage,
+                onPageSizeChange: setSubscribersPerPage,
+                compact: true
+              })}
+
               {/* Mobile & Tablet View: Subscriber Cards */}
               <div className="block lg:hidden space-y-3">
                 {filteredSubList.length === 0 ? (
@@ -6217,7 +6589,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     Nenhum assinante encontrado.
                   </div>
                 ) : (
-                  filteredSubList.map((s) => {
+                  paginatedSubList.map((s) => {
                     const cleanPhone = s.phone ? s.phone.replace(/\D/g, '') : '';
                     const isTombstone = s.status === 'unsubscribed';
                     const isDeleting = deletingSubscriberId === s.id;
@@ -6259,15 +6631,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           </span>
                           <div className="flex items-center gap-1.5">
                             {!isTombstone && s.receiveWhatsapp === true && cleanPhone && (
-                              <a
-                                href={`https://api.whatsapp.com/send?phone=55${cleanPhone}&text=${encodeURIComponent(`Olá ${s.name || ''}! Entramos em contato da organização do 1º Simpósio de Saúde Mental da Microrregião de Carangola.`)}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setWhatsappComposerTarget({
+                                    name: s.name || 'Participante',
+                                    phone: s.phone || cleanPhone,
+                                    city: s.city
+                                  })
+                                }
                                 className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 rounded-lg transition-colors cursor-pointer"
+                                title="Editar texto e escolher conta do WhatsApp para enviar"
                               >
                                 <MessageCircle className="w-3.5 h-3.5" />
                                 <span>Conversar</span>
-                              </a>
+                              </button>
                             )}
                             <button
                               type="button"
@@ -6308,7 +6686,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </td>
                       </tr>
                     ) : (
-                      filteredSubList.map((s) => {
+                      paginatedSubList.map((s) => {
                         const cleanPhone = s.phone ? s.phone.replace(/\D/g, '') : '';
                         const isTombstone = s.status === 'unsubscribed';
                         const isDeleting = deletingSubscriberId === s.id;
@@ -6353,16 +6731,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <td className="py-3 px-4 text-right">
                               <div className="flex items-center justify-end gap-1.5">
                                 {!isTombstone && s.receiveWhatsapp === true && cleanPhone ? (
-                                  <a
-                                    href={`https://api.whatsapp.com/send?phone=55${cleanPhone}&text=${encodeURIComponent(`Olá ${s.name || ''}! Entramos em contato da organização do 1º Simpósio de Saúde Mental da Microrregião de Carangola.`)}`}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setWhatsappComposerTarget({
+                                        name: s.name || 'Participante',
+                                        phone: s.phone || cleanPhone,
+                                        city: s.city
+                                      })
+                                    }
                                     className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer"
-                                    title="Iniciar conversa no WhatsApp com o assinante"
+                                    title="Editar texto e escolher conta do WhatsApp para enviar"
                                   >
                                     <MessageCircle className="w-3.5 h-3.5 text-emerald-600" />
                                     <span>WhatsApp</span>
-                                  </a>
+                                  </button>
                                 ) : null}
                                 <button
                                   type="button"
@@ -6382,6 +6765,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   </tbody>
                 </table>
               </div>
+
+              {/* Paginação inferior — Assinantes */}
+              {renderPaginationBar({
+                currentPage: safeSubscribersPage,
+                totalPages: totalSubscriberPages,
+                totalItems: filteredSubList.length,
+                pageSize: subscribersPerPage,
+                itemLabel: 'assinante(s)',
+                onPageChange: setSubscribersPage,
+                onPageSizeChange: setSubscribersPerPage
+              })}
 
             </div>
           );
@@ -6975,13 +7369,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         config={config}
         onUpdateConfig={onUpdateConfig}
         registrations={registrations}
+        isCloudAdminConnected={Boolean(firebaseSyncState?.isVerifiedAdmin)}
         onBatchImportRegistrations={async (imported) => {
           if (!onBatchImportRegistrations) return;
           const report = await onBatchImportRegistrations(imported);
           if (report) {
             setBatchImportReport(report);
           }
+          return report;
         }}
+      />
+
+      {/* WhatsApp Editable Message & Dual-Account Composer Modal */}
+      <WhatsAppComposerModal
+        isOpen={Boolean(whatsappComposerTarget)}
+        onClose={() => setWhatsappComposerTarget(null)}
+        target={whatsappComposerTarget}
+        config={config}
       />
 
       {/* Delete Attendee Confirmation Modal */}

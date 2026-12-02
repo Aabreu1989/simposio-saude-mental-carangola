@@ -1,11 +1,16 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 import { Registration, EventConfig } from '../types.ts';
 import {
-  generateCertificateHash,
   formatCPF,
   getCertificateDesign,
   sanitizeCertificateBannerUrl,
   formatCertificateBodyText
 } from './helpers.ts';
+import { sanitizeSignatureImageUrl } from './signatureProcessor.ts';
 
 const escapeHtml = (value: unknown): string => {
   return String(value ?? '')
@@ -21,22 +26,31 @@ const safeCssColor = (color: string | undefined, fallback: string): string => {
   return /^#[0-9a-fA-F]{3,8}$/.test(clean) ? clean : fallback;
 };
 
+/**
+ * Generates a 100% self-contained, pure-Hex/RGBA A4 Landscape (1122x794 / 297x210mm) HTML document
+ * matching CertificateSheet pixel-for-pixel, with zero Tailwind v4 oklch() stylesheets so both
+ * html2pdf.js (real PDF export) and window.print() work reliably across every device and browser.
+ */
 export const generateCertificateHTML = (
   attendee: Registration,
-  config: EventConfig
+  config: EventConfig,
+  options?: { embedForPdfCapture?: boolean }
 ): string => {
-  const hash = generateCertificateHash(attendee.code, attendee.cpf || '');
   const cpfDigits = (attendee.cpf || '').replace(/\D/g, '');
-  const hasValidCpf = cpfDigits.length === 11;
+  const hasValidCpf = cpfDigits.length === 11 && cpfDigits !== '00000000000';
   const formattedCpf = hasValidCpf ? formatCPF(attendee.cpf) : attendee.code;
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const design = getCertificateDesign(config);
   const bodyText = formatCertificateBodyText(design.bodyTemplate, config);
+  const rawBadgeLabel = (design.badgeLabel || '').trim();
+  const visibleBadgeLabel = /^certificado oficial de participa[cç][aã]o$/i.test(rawBadgeLabel)
+    ? ''
+    : rawBadgeLabel;
 
-  const primaryColor = safeCssColor(design.primaryColor, '#0a3641');
+  const primaryColor = safeCssColor(design.primaryColor, '#083543');
   const accentColor = safeCssColor(design.accentColor, '#ea7a38');
-  const secondaryColor = safeCssColor(design.secondaryColor, '#028090');
-  const backgroundColor = safeCssColor(design.backgroundColor, '#ffffff');
+  const secondaryColor = safeCssColor(design.secondaryColor, '#0e7b86');
+  const backgroundColor = safeCssColor(design.backgroundColor, '#faf7f1');
 
   const safeCleanBanner = design.showBannerImage
     ? sanitizeCertificateBannerUrl(design.bannerImageUrl)
@@ -47,15 +61,53 @@ export const generateCertificateHTML = (
       : `${origin}${safeCleanBanner}`
     : '';
 
+  const sig1Raw = sanitizeSignatureImageUrl(design.signature1ImageUrl);
+  const sig2Raw = sanitizeSignatureImageUrl(design.signature2ImageUrl);
+  const sig3Raw = sanitizeSignatureImageUrl(design.signature3ImageUrl);
+  const resolveSigSrc = (raw: string) =>
+    raw ? (raw.startsWith('data:') || raw.startsWith('http') ? raw : `${origin}${raw}`) : '';
+  const sig1Src = resolveSigSrc(sig1Raw);
+  const sig2Src = resolveSigSrc(sig2Raw);
+  const sig3Src = resolveSigSrc(sig3Raw);
+
+  const signers = [
+    {
+      name: design.signature1Name || 'Gisella Loiola Consensa',
+      role: design.signature1Role || 'Secretária Municipal de Saúde',
+      org: design.signature1Org || 'Secretaria Municipal de Saúde · Carangola/MG',
+      src: sig1Src
+    },
+    {
+      name: design.signature2Name || 'Christine Vianna',
+      role: design.signature2Role || 'Arteterapeuta · Supervisora Clínico-Institucional da RAPS',
+      org: design.signature2Org || 'Rede de Atenção Psicossocial · Carangola/MG',
+      src: sig2Src
+    },
+    {
+      name: design.signature3Name || 'Camila Oliveira Carneiro Lima',
+      role: design.signature3Role || 'Fisioterapeuta · Superintendente de Saúde Mental',
+      org: design.signature3Org || 'Superintendência de Saúde Mental · Carangola/MG',
+      src: sig3Src
+    }
+  ];
+
   const fontStack =
     design.fontFamily === 'serif'
       ? 'Georgia, "Times New Roman", Times, serif'
-      : '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
-  const borderWidth = design.borderStyle === 'minimal' ? '2px' : design.borderStyle === 'classic' ? '6px' : '8px';
+      : '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+
   const isClassic = design.layoutTheme === 'institutional_classic';
   const isModernClean = design.layoutTheme === 'modern_clean';
   const isRapsWaves = !isClassic && !isModernClean;
-  const sheetNum = attendee.code.replace(/\D/g, '') || '01';
+  const outerBorderCss =
+    design.borderStyle === 'double'
+      ? `6px solid ${primaryColor}`
+      : design.borderStyle === 'classic'
+        ? `4px solid ${primaryColor}`
+        : '1px solid rgba(8, 53, 67, 0.18)';
+
+  const nameFontSize = attendee.fullName.length > 36 ? '21px' : '25px';
+  const embedMode = Boolean(options?.embedForPdfCapture);
 
   return `<!DOCTYPE html>
 <html lang="pt-BR">
@@ -70,17 +122,15 @@ export const generateCertificateHTML = (
     *, *:before, *:after {
       box-sizing: border-box;
     }
-    body {
-      font-family: ${fontStack};
-      color: #1e293b;
+    html, body {
       margin: 0;
       padding: 0;
-      background: ${backgroundColor};
-      -webkit-print-color-adjust: exact;
-      print-color-adjust: exact;
+      font-family: ${fontStack};
+      color: #1e293b;
+      background: ${embedMode ? backgroundColor : '#ece7de'};
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
     }
-
-    /* Screen Top Control Bar (Hidden in Print) */
     .screen-control-bar {
       position: sticky;
       top: 0;
@@ -88,18 +138,15 @@ export const generateCertificateHTML = (
       background: ${primaryColor};
       color: #ffffff;
       padding: 10px 20px;
-      display: flex;
+      display: ${embedMode ? 'none' : 'flex'};
       justify-content: space-between;
       align-items: center;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
       border-bottom: 3px solid ${accentColor};
     }
     .screen-control-bar .title {
-      font-size: 11pt;
+      font-size: 13px;
       font-weight: 700;
-      display: flex;
-      align-items: center;
-      gap: 10px;
     }
     .screen-control-bar .actions {
       display: flex;
@@ -110,410 +157,27 @@ export const generateCertificateHTML = (
       color: #ffffff;
       border: none;
       padding: 7px 16px;
-      border-radius: 6px;
+      border-radius: 7px;
       font-weight: 700;
-      font-size: 9.5pt;
+      font-size: 12px;
       cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      transition: background 0.2s;
-    }
-    .btn-action:hover {
-      opacity: 0.9;
     }
     .btn-secondary {
-      background: rgba(255, 255, 255, 0.15);
-      border: 1px solid rgba(255, 255, 255, 0.3);
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.35);
     }
-    .btn-secondary:hover {
-      background: rgba(255, 255, 255, 0.25);
-    }
-
-    /* Certificate Outer Frame */
     .certificate-sheet {
-      width: 100%;
-      max-width: 1120px;
-      margin: 15px auto;
-      background: ${backgroundColor};
-      border: ${borderWidth} solid ${primaryColor};
-      border-radius: 20px;
-      padding: 22px 32px 18px 32px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
+      width: 1122px;
+      height: 794px;
+      margin: ${embedMode ? '0' : '16px auto'};
+      background-color: ${backgroundColor};
+      border: ${outerBorderCss};
       position: relative;
       overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-    }
-
-    .theme-top-bar {
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 6px;
-      background: linear-gradient(90deg, ${primaryColor}, ${secondaryColor}, ${accentColor});
-    }
-    .theme-left-bar {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      left: 0;
-      width: 6px;
-      background: linear-gradient(180deg, ${primaryColor}, ${accentColor});
-    }
-
-    /* Inner Border */
-    .inner-border {
-      position: absolute;
-      inset: 8px;
-      border: ${design.borderStyle === 'classic' ? '1px' : '2px'} solid ${accentColor}73;
-      border-radius: 12px;
-      pointer-events: none;
-      display: ${design.borderStyle === 'minimal' ? 'none' : 'block'};
-    }
-    .inner-border-secondary {
-      position: absolute;
-      inset: 13px;
-      border: 1px solid #e2e8f0;
-      border-radius: 9px;
-      pointer-events: none;
-      display: ${design.borderStyle === 'double' ? 'block' : 'none'};
-    }
-
-    /* Watermark Background */
-    .watermark {
-      position: absolute;
-      inset: 0;
-      display: ${design.showWatermark ? 'flex' : 'none'};
-      align-items: center;
-      justify-content: center;
-      font-size: 160px;
-      font-weight: 900;
-      color: ${primaryColor};
-      opacity: 0.035;
-      pointer-events: none;
-      user-select: none;
-      letter-spacing: -4px;
-      text-transform: uppercase;
-    }
-
-    .cert-banner-strip {
-      width: 100%;
-      max-height: 46px;
-      overflow: hidden;
-      border-radius: 8px;
-      border: 1px solid #e2e8f0;
-      margin-bottom: 8px;
-    }
-    .cert-banner-strip img {
-      width: 100%;
-      height: 46px;
-      object-fit: cover;
-      display: block;
-    }
-
-    /* Header Authorities Bar */
-    .auth-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      border-bottom: 1.5px solid #e2e8f0;
-      padding-bottom: 8px;
-      margin-bottom: 10px;
-      position: relative;
-      z-index: 2;
-    }
-    .auth-brand {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-    .sus-logo-circle {
-      width: 44px;
-      height: 44px;
-      border-radius: 50%;
-      border: 2px solid ${accentColor};
-      overflow: hidden;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #ffffff;
-      flex-shrink: 0;
-    }
-    .sus-logo-img {
-      width: 100%;
-      height: 100%;
-      object-fit: contain;
-    }
-    .sus-brasil-pill {
-      display: inline-block;
-      background: ${primaryColor};
-      color: #ffffff;
-      font-size: 7.5pt;
-      font-weight: 900;
-      padding: 1.5px 6px;
-      border-radius: 4px;
-      letter-spacing: 0.5px;
-      text-transform: uppercase;
-      margin-bottom: 2px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
-    .auth-text-sup {
-      font-size: 7pt;
-      font-weight: 700;
-      color: ${accentColor};
-      text-transform: uppercase;
-      letter-spacing: 0.5px;
-    }
-    .auth-text-main {
-      font-size: 9pt;
-      font-weight: 800;
-      color: ${primaryColor};
-      line-height: 1.2;
-    }
-    .auth-text-sub {
-      font-size: 7.5pt;
-      color: #64748b;
-    }
-    .reg-chip {
-      background: #f8fafc;
-      border: 1px solid #cbd5e1;
-      padding: 4px 10px;
-      border-radius: 20px;
-      font-size: 7.5pt;
-      font-family: "Courier New", Courier, monospace;
-      font-weight: 700;
-      color: ${primaryColor};
-    }
-
-    /* Diploma Title & Recipient */
-    .cert-heading-wrap {
-      text-align: center;
-      margin: 6px 0 6px 0;
-      position: relative;
-      z-index: 2;
-    }
-    .badge-label-pill {
-      display: inline-block;
-      background: ${secondaryColor};
-      color: #ffffff;
-      font-size: 7pt;
-      font-weight: 800;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      padding: 2px 10px;
-      border-radius: 999px;
-      margin-bottom: 4px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    }
-    .cert-title {
-      font-size: 23pt;
-      font-weight: 900;
-      color: ${primaryColor};
-      text-transform: uppercase;
-      letter-spacing: 4px;
-      margin: 0;
-      line-height: 1.1;
       font-family: ${fontStack};
+      color: #1e293b;
+      box-shadow: ${embedMode ? 'none' : '0 16px 40px rgba(8, 53, 67, 0.16)'};
     }
-
-    .cert-recipient-pre {
-      font-size: 8.5pt;
-      color: #64748b;
-      text-transform: uppercase;
-      letter-spacing: 1px;
-      margin-top: 5px;
-    }
-    .cert-recipient-name {
-      font-size: 19pt;
-      font-weight: 900;
-      color: ${primaryColor};
-      display: inline-block;
-      border-bottom: 2.5px solid ${accentColor};
-      padding: 2px 14px;
-      margin: 4px 0 6px 0;
-      letter-spacing: -0.3px;
-    }
-
-    /* Recipient Metadata Chips */
-    .recipient-meta-row {
-      display: flex;
-      justify-content: center;
-      gap: 8px;
-      margin-bottom: 8px;
-      flex-wrap: wrap;
-      position: relative;
-      z-index: 2;
-    }
-    .meta-chip {
-      background: #f8fafc;
-      border: 1px solid #cbd5e1;
-      padding: 3px 8px;
-      border-radius: 6px;
-      font-size: 7.5pt;
-      color: #334155;
-    }
-    .meta-chip strong {
-      color: ${primaryColor};
-    }
-
-    /* Main Text Body */
-    .cert-body-text {
-      text-align: center;
-      font-size: 9.5pt;
-      line-height: 1.45;
-      color: #334155;
-      max-width: 900px;
-      margin: 0 auto 8px auto;
-      position: relative;
-      z-index: 2;
-    }
-    .cert-footer-quote {
-      text-align: center;
-      font-size: 8.5pt;
-      font-style: italic;
-      font-weight: 600;
-      color: ${secondaryColor};
-      margin: 0 auto 10px auto;
-      position: relative;
-      z-index: 2;
-    }
-
-    /* Thematic Axes Strip */
-    .axes-row {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 10px;
-      max-width: 920px;
-      margin: 0 auto 10px auto;
-      position: relative;
-      z-index: 2;
-    }
-    .axis-card {
-      background: #ffffff;
-      border: 1.5px solid #e2e8f0;
-      border-radius: 8px;
-      padding: 6px 10px;
-      font-size: 7pt;
-      line-height: 1.25;
-      border-top: 3px solid ${secondaryColor};
-    }
-    .axis-card.orange { border-top-color: ${accentColor}; }
-    .axis-card.primary { border-top-color: ${primaryColor}; }
-    .axis-label {
-      font-weight: 800;
-      text-transform: uppercase;
-      font-size: 6.5pt;
-      display: block;
-      margin-bottom: 2px;
-    }
-    .axis-title {
-      font-weight: 800;
-      color: ${primaryColor};
-      font-size: 7.5pt;
-    }
-
-    /* Badges Row */
-    .badges-row {
-      display: flex;
-      justify-content: center;
-      gap: 10px;
-      margin-bottom: 10px;
-      position: relative;
-      z-index: 2;
-    }
-    .badge-item {
-      background: #f8fafc;
-      border: 1px solid #cbd5e1;
-      padding: 3px 9px;
-      border-radius: 6px;
-      font-size: 7.5pt;
-      font-weight: 700;
-      color: ${primaryColor};
-    }
-
-    /* Signatures & QR Code Section */
-    .signatures-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-end;
-      border-top: 1px solid #cbd5e1;
-      padding-top: 10px;
-      margin-top: 6px;
-      gap: 20px;
-      position: relative;
-      z-index: 2;
-    }
-    .sig-col {
-      display: flex;
-      gap: 24px;
-      flex: 1;
-    }
-    .sig-block {
-      flex: 1;
-      text-align: center;
-      border-top: 1px solid #475569;
-      padding-top: 4px;
-      font-size: 7.5pt;
-      color: #475569;
-      line-height: 1.25;
-    }
-    .sig-name {
-      font-weight: 800;
-      color: ${primaryColor};
-      font-size: 8pt;
-    }
-
-    .qr-block {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      background: #f8fafc;
-      border: 1px solid #cbd5e1;
-      border-radius: 8px;
-      padding: 6px 10px;
-      font-size: 7pt;
-      line-height: 1.2;
-      color: #64748b;
-      flex-shrink: 0;
-    }
-    .qr-code-box {
-      width: 42px;
-      height: 42px;
-      background: #ffffff;
-      border: 1px solid ${primaryColor};
-      border-radius: 4px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 900;
-      font-size: 8pt;
-      color: ${primaryColor};
-    }
-    .qr-text strong {
-      color: ${primaryColor};
-      display: block;
-    }
-    .qr-hash {
-      font-family: "Courier New", Courier, monospace;
-      font-weight: 700;
-      color: ${primaryColor};
-      font-size: 6.5pt;
-      margin-top: 2px;
-    }
-
-    .bottom-waves-strip {
-      margin-top: 8px;
-      border-radius: 6px;
-      overflow: hidden;
-      position: relative;
-      z-index: 2;
-      line-height: 0;
-    }
-
-    /* Print Overrides: Exact A4 Landscape (297mm x 210mm) */
     @media print {
       @page {
         size: A4 landscape !important;
@@ -522,191 +186,313 @@ export const generateCertificateHTML = (
       .screen-control-bar {
         display: none !important;
       }
-      body {
+      html, body {
+        width: 297mm !important;
+        height: 210mm !important;
         margin: 0 !important;
         padding: 0 !important;
-        width: 297mm !important;
-        height: 210mm !important;
-        background: #ffffff !important;
+        background: ${backgroundColor} !important;
         overflow: hidden !important;
-        -webkit-print-color-adjust: exact !important;
-        print-color-adjust: exact !important;
       }
       .certificate-sheet {
-        box-shadow: none !important;
-        margin: 0 !important;
         width: 297mm !important;
         height: 210mm !important;
-        max-width: 297mm !important;
-        max-height: 210mm !important;
-        border-width: ${borderWidth} !important;
-        border-radius: 0 !important;
-        box-sizing: border-box !important;
+        margin: 0 !important;
+        box-shadow: none !important;
         page-break-inside: avoid !important;
         page-break-after: avoid !important;
         break-inside: avoid !important;
-        overflow: hidden !important;
       }
     }
   </style>
 </head>
 <body>
-
-  <!-- Screen Top Bar (Hidden in Print) -->
   <div class="screen-control-bar">
-    <div class="title">
-      <span>🎓 Certificado Oficial de Participação · ${escapeHtml(attendee.fullName)}</span>
-    </div>
+    <div class="title">🎓 Certificado Oficial de Participação · ${escapeHtml(attendee.fullName)} (${escapeHtml(attendee.code)})</div>
     <div class="actions">
-      <button class="btn-action" onclick="window.print()">
-        🖨️ Salvar como PDF / Imprimir
-      </button>
-      <button class="btn-action btn-secondary" onclick="window.close()">
-        ✕ Fechar
-      </button>
+      <button class="btn-action" onclick="window.print()">🖨️ Salvar como PDF / Imprimir (A4 Paisagem)</button>
+      <button class="btn-action btn-secondary" onclick="window.close()">✕ Fechar</button>
     </div>
   </div>
 
-  <div class="certificate-sheet">
-    ${isRapsWaves ? '<div class="theme-top-bar"></div>' : ''}
-    ${isModernClean ? '<div class="theme-left-bar"></div>' : ''}
-    <div class="inner-border"></div>
-    <div class="inner-border-secondary"></div>
-    <div class="watermark">${escapeHtml(design.watermarkText || 'SUS')}</div>
+  <div id="cert-sheet-capture" class="certificate-sheet">
+    ${isRapsWaves ? `<img src="${escapeHtml(origin)}/assets/certificado-fundo-aquarela-carangola.jpg" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:0;" />` : ''}
 
-    ${bannerSrc ? `
-    <div class="cert-banner-strip">
-      <img src="${escapeHtml(bannerSrc)}" alt="Banner Institucional do Certificado" />
-    </div>
+    ${isClassic ? `
+      <div style="position:absolute;inset:14px;border:2px solid ${accentColor};border-radius:8px;pointer-events:none;z-index:0;"></div>
+      <div style="position:absolute;inset:20px;border:1px solid ${primaryColor};opacity:0.25;border-radius:6px;pointer-events:none;z-index:0;"></div>
     ` : ''}
 
-    <!-- Top Authority Bar -->
-    <div class="auth-header">
-      <div class="auth-brand">
-        <div class="sus-logo-circle">
-          <img
-            src="${escapeHtml(origin)}/assets/logo-sus-oficial.jpg"
-            alt="Logo Oficial SUS"
-            class="sus-logo-img"
-            onerror="this.src='/favicon-192x192.png'"
-          />
-        </div>
-        <div>
-          <div><span class="sus-brasil-pill">SUS BRASIL</span></div>
-          <div class="auth-text-sup">${escapeHtml(design.institutionTopLine)}</div>
-          <div class="auth-text-main">${escapeHtml(design.institutionName)}</div>
-          <div class="auth-text-sub">${escapeHtml(design.institutionSub)}</div>
-        </div>
-      </div>
-      <div class="reg-chip">
-        LIVRO RAPS-2026 · Fl. ${escapeHtml(sheetNum)} · REG: ${escapeHtml(attendee.code)}
-      </div>
-    </div>
-
-    <!-- Diploma Heading -->
-    <div class="cert-heading-wrap">
-      ${design.badgeLabel && design.badgeLabel.trim() !== '' ? `<div class="badge-label-pill">${escapeHtml(design.badgeLabel)}</div>` : ''}
-      <h1 class="cert-title">${escapeHtml(design.mainTitle || 'CERTIFICADO')}</h1>
-      <div class="cert-recipient-pre">${escapeHtml(design.preNameText || 'Certificamos formalmente que')}</div>
-      <div class="cert-recipient-name">${escapeHtml(attendee.fullName.toUpperCase())}</div>
-    </div>
-
-    <!-- Recipient Meta Row -->
-    <div class="recipient-meta-row">
-      <div class="meta-chip">${hasValidCpf ? 'CPF' : 'Identificação'}: <strong>${escapeHtml(formattedCpf)}</strong></div>
-      <div class="meta-chip">Função: <strong>${escapeHtml(attendee.professionalRole)}</strong></div>
-      <div class="meta-chip">Município: <strong>${escapeHtml(attendee.city)} - MG</strong></div>
-      <div class="meta-chip">Inscrição: <strong>${escapeHtml(attendee.code)}</strong></div>
-    </div>
-
-    <!-- Formal Declaration Text -->
-    <div class="cert-body-text">
-      ${escapeHtml(bodyText)}
-    </div>
-
-    ${design.footerQuote && design.footerQuote.trim() !== '' ? `
-    <div class="cert-footer-quote">
-      “${escapeHtml(design.footerQuote)}”
-    </div>
+    ${isModernClean ? `
+      <div style="position:absolute;top:0;bottom:0;left:0;width:10px;background:linear-gradient(180deg, ${primaryColor} 0%, ${secondaryColor} 55%, ${accentColor} 100%);z-index:0;"></div>
+      <div style="position:absolute;top:0;left:0;right:0;height:5px;background:linear-gradient(90deg, ${primaryColor} 0%, ${secondaryColor} 60%, ${accentColor} 100%);z-index:0;"></div>
     ` : ''}
 
-    ${design.showThematicAxes ? `
-    <!-- 3 Strategic Axes Row -->
-    <div class="axes-row">
-      <div class="axis-card">
-        <span class="axis-label" style="color: ${secondaryColor};">Eixo Temático 1</span>
-        <span class="axis-title">Fluxograma da RAPS</span>
-        <div>Acolhimento, regulação e integração com a Atenção Básica.</div>
-      </div>
-      <div class="axis-card orange">
-        <span class="axis-label" style="color: ${accentColor};">Eixo Temático 2</span>
-        <span class="axis-title">Hospital Geral &amp; Leitos</span>
-        <div>Urgência psiquiátrica e retaguarda clínica no território.</div>
-      </div>
-      <div class="axis-card primary">
-        <span class="axis-label" style="color: ${primaryColor};">Eixo Temático 3</span>
-        <span class="axis-title">Judicialização &amp; Liberdade</span>
-        <div>Direitos humanos, Lei 10.216/2001 e desinstitucionalização.</div>
-      </div>
-    </div>
+    ${isRapsWaves && design.borderStyle !== 'minimal' ? `
+      <div style="position:absolute;inset:12px;border:${design.borderStyle === 'double' ? `2px solid ${accentColor}` : `1px solid ${primaryColor}`};opacity:${design.borderStyle === 'double' ? '0.55' : '0.22'};border-radius:10px;pointer-events:none;z-index:1;"></div>
     ` : ''}
 
-    <!-- Logistics Badges -->
-    <div class="badges-row">
-      <div class="badge-item">📅 ${escapeHtml(config.eventFullDate)}</div>
-      <div class="badge-item">⏰ ${escapeHtml(config.eventHours)}</div>
-      <div class="badge-item">📍 ${escapeHtml(config.locationName)}</div>
-      <div class="badge-item">🎓 Carga Horária: ${escapeHtml(config.certificateWorkload)}h</div>
-    </div>
-
-    <!-- Signatures & QR Authentication -->
-    <div class="signatures-row">
-      <div class="sig-col">
-        <div class="sig-block">
-          <div class="sig-name">${escapeHtml(design.signature1Name)}</div>
-          <div><strong>${escapeHtml(design.signature1Role)}</strong></div>
-          <div>${escapeHtml(design.signature1Org)}</div>
-        </div>
-        <div class="sig-block">
-          <div class="sig-name">${escapeHtml(design.signature2Name)}</div>
-          <div><strong>${escapeHtml(design.signature2Role)}</strong></div>
-          <div>${escapeHtml(design.signature2Org)}</div>
-        </div>
+    ${design.showWatermark ? `
+      <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:1;opacity:0.035;">
+        <span style="font-size:170px;font-weight:900;letter-spacing:0.18em;text-transform:uppercase;color:${primaryColor};">${escapeHtml(design.watermarkText || 'SUS')}</span>
       </div>
+    ` : ''}
 
-      ${design.showQrValidation ? `
-      <div class="qr-block">
-        <div class="qr-code-box">SUS</div>
-        <div class="qr-text">
-          <strong>Autenticação Digital SUS</strong>
-          <div class="qr-hash">${escapeHtml(hash)}</div>
-          <div>Validado conforme Lei Federal 10.216/2001</div>
-        </div>
+    ${!isRapsWaves && design.showBottomWaves ? `
+      <div style="position:absolute;left:0;right:0;bottom:0;height:54px;pointer-events:none;z-index:1;line-height:0;">
+        <svg viewBox="0 0 1200 60" preserveAspectRatio="none" style="width:100%;height:100%;display:block;">
+          <path d="M0,26 C240,0 460,54 740,22 C940,0 1090,34 1200,18 L1200,60 L0,60 Z" fill="${accentColor}" fill-opacity="0.88" />
+          <path d="M0,34 C280,14 520,58 820,30 C1010,12 1120,40 1200,28 L1200,60 L0,60 Z" fill="${primaryColor}" fill-opacity="0.94" />
+          <path d="M0,45 C320,32 600,56 920,38 C1080,30 1150,48 1200,42 L1200,60 L0,60 Z" fill="${secondaryColor}" fill-opacity="0.85" />
+        </svg>
       </div>
+    ` : ''}
+
+    <div style="position:relative;z-index:2;width:100%;height:100%;padding:16px 38px 16px 40px;display:flex;flex-direction:column;justify-content:flex-start;gap:8px;">
+      ${bannerSrc ? `
+        <div style="width:${isRapsWaves ? '780px' : '100%'};height:38px;border-radius:8px;overflow:hidden;border:1px solid #d8d1c4;margin-bottom:6px;">
+          <img src="${escapeHtml(bannerSrc)}" alt="Banner" style="width:100%;height:100%;object-fit:cover;display:block;" />
+        </div>
       ` : ''}
-    </div>
 
-    ${design.showBottomWaves ? `
-    <div class="bottom-waves-strip">
-      <svg viewBox="0 0 1200 28" preserveAspectRatio="none" style="width:100%;height:14px;display:block;">
-        <path d="M0,18 C220,4 420,28 640,14 C860,0 1040,24 1200,10 L1200,28 L0,28 Z" fill="${primaryColor}" fill-opacity="0.85" />
-        <path d="M0,22 C260,10 520,28 780,16 C980,8 1100,22 1200,16 L1200,28 L0,28 Z" fill="${secondaryColor}" fill-opacity="0.7" />
-        <path d="M0,25 C340,18 620,28 920,20 C1080,16 1150,24 1200,22 L1200,28 L0,28 Z" fill="${accentColor}" fill-opacity="0.8" />
-      </svg>
-    </div>
-    ` : ''}
+      <!-- 1. Header -->
+      <div style="padding-right:${isRapsWaves ? '260px' : '0px'};">
+        <div style="display:flex;align-items:center;gap:14px;">
+          <div style="width:94px;height:94px;border-radius:50%;background-color:#ffffff;border:1.5px solid rgba(14,123,134,0.28);box-shadow:0 3px 10px rgba(8,53,67,0.09);padding:0;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;">
+            <img src="${escapeHtml(origin)}/assets/logo-sus-oficial.jpg" alt="SUS - Sistema Único de Saúde" style="width:100%;height:100%;object-fit:cover;transform:scale(1.04);display:block;" />
+          </div>
 
+          <div style="flex:1;min-width:0;">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:6px;">
+              <div style="min-width:0;">
+                <div style="font-size:10.5px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:#334155;margin-bottom:2px;">${escapeHtml(design.institutionTopLine)}</div>
+                <div style="font-size:12.5px;font-weight:800;color:${primaryColor};line-height:1.18;">${escapeHtml(design.institutionName)}</div>
+                <div style="font-size:10.5px;color:#334155;font-weight:600;">${escapeHtml(design.institutionSub)}</div>
+              </div>
+            </div>
+
+            <div>
+              <div style="font-size:21.5px;font-weight:900;line-height:1.08;letter-spacing:-0.02em;color:${primaryColor};">
+                <span>${escapeHtml(config.editionTitle || '1º Simpósio de Saúde Mental')}</span>
+                <span style="color:${secondaryColor};font-weight:800;"> ${escapeHtml(config.regionTitle || 'da Microrregião de Carangola')}</span>
+              </div>
+              <svg viewBox="0 0 460 18" preserveAspectRatio="none" style="width:440px;height:11px;display:block;margin-top:3px;">
+                <path d="M2,13 C125,3 295,12 456,2 C335,17 155,14 2,13 Z" fill="${accentColor}" />
+              </svg>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Diploma Declaration -->
+      <div style="margin-top:2px;">
+        <div style="display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:6px;text-align:center;">
+          <h1 style="margin:0;font-size:50px;font-weight:900;letter-spacing:0.15em;text-transform:uppercase;color:${primaryColor};line-height:0.98;">${escapeHtml(design.mainTitle || 'CERTIFICADO')}</h1>
+          ${visibleBadgeLabel !== '' ? `<span style="background-color:#084955;color:#ffffff;font-size:10.5px;font-weight:800;letter-spacing:0.07em;text-transform:uppercase;padding:4.5px 13px;border-radius:999px;">${escapeHtml(visibleBadgeLabel)}</span>` : ''}
+        </div>
+
+        <div style="padding-right:${isRapsWaves ? '245px' : '0px'};">
+          <div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.11em;color:${secondaryColor};margin-bottom:3px;">
+            ${escapeHtml(design.preNameText || 'Certificamos formalmente que')}
+          </div>
+
+          <div style="margin-bottom:8px;">
+            <div style="display:inline-block;font-size:${nameFontSize};font-weight:800;color:${primaryColor};letter-spacing:-0.01em;line-height:1.12;padding-bottom:3px;border-bottom:3px solid ${accentColor};">
+              ${escapeHtml(attendee.fullName.toUpperCase())}
+            </div>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:9px;">
+            ${
+              hasValidCpf
+                ? `<span style="background-color:rgba(255,255,255,0.92);border:1px solid #d8d1c4;border-radius:6px;padding:3.5px 10px;font-size:12px;color:#1e293b;">
+              CPF: <strong style="color:${primaryColor};font-family:'Courier New',Courier,monospace;">${escapeHtml(formattedCpf)}</strong>
+            </span>`
+                : ''
+            }
+            <span style="background-color:rgba(255,255,255,0.92);border:1px solid #d8d1c4;border-radius:6px;padding:3.5px 10px;font-size:12px;color:#1e293b;">
+              Profissão: <strong style="color:${primaryColor};">${escapeHtml(attendee.professionalRole)}</strong>
+            </span>
+            <span style="background-color:rgba(255,255,255,0.92);border:1px solid #d8d1c4;border-radius:6px;padding:3.5px 10px;font-size:12px;color:#1e293b;">
+              Município: <strong style="color:${primaryColor};">${escapeHtml(attendee.city)} - MG</strong>
+            </span>
+          </div>
+
+          <div style="border-left:4px solid ${secondaryColor};padding-left:15px;">
+            <p style="margin:0;font-size:14.5px;line-height:1.44;color:#0f172a;font-weight:500;">${escapeHtml(bodyText)}</p>
+            ${design.footerQuote && design.footerQuote.trim() !== '' ? `<p style="margin:4px 0 0 0;font-size:12.5px;font-style:italic;font-weight:600;color:${secondaryColor};">“${escapeHtml(design.footerQuote)}”</p>` : ''}
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Eixos Temáticos (Centered cleanly on open canvas) -->
+      ${design.showThematicAxes ? `
+        <div style="width:100%;max-width:880px;margin:12px auto 0 auto;">
+          <div style="position:relative;background-color:rgba(255,255,255,0.90);border:1px solid #d9d1c3;border-radius:14px;padding:17px 22px 12px 22px;">
+            <div style="position:absolute;top:-11px;left:50%;transform:translateX(-50%);background-color:#084955;color:#ffffff;font-size:11px;font-weight:800;letter-spacing:0.07em;text-transform:uppercase;padding:3px 16px;border-radius:999px;white-space:nowrap;">Eixos Temáticos</div>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;align-items:center;">
+              <div style="display:flex;align-items:center;justify-content:center;gap:9px;">
+                <div style="width:34px;height:34px;border-radius:50%;background-color:#e2f3f4;border:1px solid #b5e1e4;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#084955" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="4" rx="1"/><rect x="3" y="16" width="6" height="4" rx="1"/><rect x="15" y="16" width="6" height="4" rx="1"/><path d="M12 7v4M6 16v-3a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3"/></svg>
+                </div>
+                <div style="border-left:1.5px solid #cbd5e1;padding-left:9px;line-height:1.2;">
+                  <div style="font-size:10px;font-weight:800;color:${secondaryColor};text-transform:uppercase;">Eixo 1</div>
+                  <div style="font-size:12.5px;font-weight:800;color:${primaryColor};">Fluxograma da RAPS</div>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:center;gap:9px;">
+                <div style="width:34px;height:34px;border-radius:50%;background-color:#fdebd9;border:1px solid #f7cfa6;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#b45309" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V7l7-4 7 4v14M12 9v6M9 12h6"/></svg>
+                </div>
+                <div style="border-left:1.5px solid #cbd5e1;padding-left:9px;line-height:1.2;">
+                  <div style="font-size:10px;font-weight:800;color:${accentColor};text-transform:uppercase;">Eixo 2</div>
+                  <div style="font-size:12.5px;font-weight:800;color:${primaryColor};">Hospital Geral &amp; Leitos</div>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:center;gap:9px;">
+                <div style="width:34px;height:34px;border-radius:50%;background-color:#ede8f5;border:1px solid #d5c8eb;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#4c3575" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 7h14M6 7l-2.5 6a3 3 0 0 0 5 0L6 7zM18 7l-2.5 6a3 3 0 0 0 5 0L18 7zM8 21h8"/></svg>
+                </div>
+                <div style="border-left:1.5px solid #cbd5e1;padding-left:9px;line-height:1.2;">
+                  <div style="font-size:10px;font-weight:800;color:#5a3e85;text-transform:uppercase;">Eixo 3</div>
+                  <div style="font-size:12.5px;font-weight:800;color:${primaryColor};">Judicialização &amp; Liberdade</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      ` : ''}
+
+      <!-- 4. Three Official Signatures (Lower, large & legible, clear of bottom artwork) -->
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:18px;width:100%;max-width:${isRapsWaves ? '775px' : '100%'};margin-top:20px;">
+        ${signers
+          .map(
+            (signer, idx) => `
+          <div style="flex:1 1 33.33%;min-width:0;text-align:center;">
+            <div style="height:54px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:2px;position:relative;z-index:2;">
+              ${
+                signer.src
+                  ? `<img src="${escapeHtml(signer.src)}" alt="Assinatura ${idx + 1}" style="max-height:56px;max-width:225px;object-fit:contain;display:block;mix-blend-mode:multiply;margin-bottom:-4px;" />`
+                  : ''
+              }
+            </div>
+            <div style="width:100%;max-width:235px;height:1.8px;background-color:${primaryColor};margin:0 auto 6px auto;opacity:0.85;position:relative;z-index:1;"></div>
+            <div style="font-size:13px;font-weight:800;color:${primaryColor};line-height:1.2;">${escapeHtml(signer.name)}</div>
+            <div style="font-size:11px;font-weight:700;color:${secondaryColor};line-height:1.22;margin-top:2px;">${escapeHtml(signer.role)}</div>
+            <div style="font-size:9.8px;font-weight:600;color:#334155;line-height:1.2;margin-top:1.5px;">${escapeHtml(signer.org)}</div>
+          </div>`
+          )
+          .join('')}
+      </div>
+    </div>
   </div>
-
-  <script>
-    window.onload = function() {
-      setTimeout(function() {
-        window.print();
-      }, 400);
-    };
-  </script>
 </body>
 </html>`;
+};
+
+/**
+ * Exports a genuine, high-resolution, single-page A4 Landscape PDF using a dedicated pure-Hex
+ * off-screen iframe (100% immune to Tailwind v4 oklch() parse errors in html2canvas!).
+ */
+export const exportCertificateToRealPdf = async (
+  attendee: Registration,
+  config: EventConfig
+): Promise<string> => {
+  const cleanName = attendee.fullName
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]/g, '_');
+  const filename = `certificado_sus_${cleanName}_${attendee.code}.pdf`;
+  const activeDesign = getCertificateDesign(config);
+
+  const iframe = document.createElement('iframe');
+  iframe.style.position = 'fixed';
+  iframe.style.left = '-10000px';
+  iframe.style.top = '0';
+  iframe.style.width = '1122px';
+  iframe.style.height = '794px';
+  iframe.style.border = '0';
+  iframe.style.opacity = '0';
+  iframe.style.pointerEvents = 'none';
+  document.body.appendChild(iframe);
+
+  try {
+    const doc = iframe.contentDocument || iframe.contentWindow?.document;
+    if (!doc) {
+      throw new Error('Não foi possível inicializar o documento PDF.');
+    }
+
+    const html = generateCertificateHTML(attendee, config, { embedForPdfCapture: true });
+    doc.open();
+    doc.write(html);
+    doc.close();
+
+    // Wait for every image (watercolor background plate, SUS logo, transparent PNG signatures) to decode
+    const imgs = Array.from(doc.querySelectorAll('img'));
+    await Promise.all(
+      imgs.map(
+        (img) =>
+          new Promise<void>((resolve) => {
+            if (img.complete && img.naturalWidth > 0) {
+              resolve();
+              return;
+            }
+            const timer = setTimeout(resolve, 4000);
+            img.onload = () => {
+              clearTimeout(timer);
+              resolve();
+            };
+            img.onerror = () => {
+              clearTimeout(timer);
+              resolve();
+            };
+          })
+      )
+    );
+
+    const captureTarget = doc.getElementById('cert-sheet-capture');
+    if (!captureTarget) {
+      throw new Error('Elemento do certificado não encontrado para geração de PDF.');
+    }
+
+    const html2pdfModule = await import('html2pdf.js');
+    const html2pdfLib = (html2pdfModule as any).default || html2pdfModule;
+
+    await html2pdfLib()
+      .set({
+        margin: [0, 0, 0, 0],
+        filename,
+        image: { type: 'jpeg', quality: 0.99 },
+        html2canvas: {
+          scale: 3, // ~300 DPI real print quality (3366x2382 px for A4 landscape)
+          useCORS: true,
+          allowTaint: false,
+          logging: false,
+          backgroundColor: activeDesign.backgroundColor || '#faf7f1',
+          width: 1122,
+          height: 794,
+          windowWidth: 1122,
+          windowHeight: 794,
+          scrollX: 0,
+          scrollY: 0
+        },
+        jsPDF: {
+          unit: 'mm',
+          format: 'a4',
+          orientation: 'landscape'
+        },
+        pagebreak: { mode: ['avoid-all', 'css'] }
+      })
+      .from(captureTarget)
+      .save();
+
+    return filename;
+  } finally {
+    setTimeout(() => {
+      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+    }, 500);
+  }
 };
 
 export const openCertificatePrintWindow = (
@@ -733,7 +519,7 @@ export const openCertificatePrintWindow = (
     }
 
     doc.open();
-    doc.write(html.replace(/<script>[\s\S]*?<\/script>/gi, ''));
+    doc.write(html);
     doc.close();
 
     setTimeout(() => {
@@ -743,9 +529,9 @@ export const openCertificatePrintWindow = (
       } finally {
         setTimeout(() => {
           if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-        }, 2500);
+        }, 3000);
       }
-    }, 350);
+    }, 500);
 
     return true;
   } catch (err) {

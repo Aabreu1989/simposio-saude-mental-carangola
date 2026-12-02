@@ -70,6 +70,9 @@ import {
   persistRegistrationAndPermissionInDb,
   persistMultipleRegistrationsInDb,
   persistAdminImportedRegistrationsWithTriadCheckInDb,
+  auditCertificateParityInDb,
+  reconcileAllCertificatePermissionsInDb,
+  type CertificateParityReport,
   deleteRegistrationInDb,
   type AdminBatchImportResult,
   recordCertificateDownloadInDb,
@@ -781,10 +784,54 @@ export default function App() {
     }
   };
 
+  const handleAuditCertificateParity = async (): Promise<CertificateParityReport> => {
+    return auditCertificateParityInDb();
+  };
+
+  const handleReconcileCertificatePermissions = async (
+    releaseAllPresent = true
+  ): Promise<CertificateParityReport> => {
+    try {
+      const { report, updatedRegistrations } = await reconcileAllCertificatePermissionsInDb({
+        releaseAllPresent
+      });
+      const deletedRegIds = getDeletedRegistrationIds();
+      const validServerRegs = updatedRegistrations.filter((r) => !deletedRegIds.has(r.id));
+      applyRegistrationsState(validServerRegs, { persist: true });
+      setFirebaseSyncError(null);
+      return report;
+    } catch (err) {
+      setFirebaseSyncError('Erro ao sincronizar lista de presentes e certificados no banco de dados.');
+      throw err;
+    }
+  };
+
   const handleReleaseAllPresentCertificates = async (): Promise<number> => {
     const changedRegs: Registration[] = registrationsRef.current
       .filter((r) => r.status === 'presente' && !r.certificateIssued)
       .map((r) => ({ ...r, certificateIssued: true }));
+
+    try {
+      if (changedRegs.length > 0) {
+        await persistMultipleRegistrationsInDb(changedRegs);
+        const changedIds = new Set(changedRegs.map((r) => r.id));
+        const nextRegs = registrationsRef.current.map((r) =>
+          changedIds.has(r.id) ? { ...r, certificateIssued: true } : r
+        );
+        applyRegistrationsState(nextRegs, { persist: true });
+      }
+      const report = await handleReconcileCertificatePermissions(true);
+      return Math.max(changedRegs.length, report.fixedCount || 0);
+    } catch (err) {
+      setFirebaseSyncError('Erro ao liberar certificados em lote no banco de dados.');
+      throw err;
+    }
+  };
+
+  const handleLockAllCertificates = async (): Promise<number> => {
+    const changedRegs: Registration[] = registrationsRef.current
+      .filter((r) => Boolean(r.certificateIssued))
+      .map((r) => ({ ...r, certificateIssued: false }));
 
     if (changedRegs.length === 0) {
       return 0;
@@ -792,13 +839,15 @@ export default function App() {
 
     try {
       await persistMultipleRegistrationsInDb(changedRegs);
-      const changedById = new Map(changedRegs.map((r) => [r.id, r]));
-      const nextRegs = registrationsRef.current.map((r) => changedById.get(r.id) || r);
-      applyRegistrationsState(nextRegs, { persist: true });
+      const changedIds = new Set(changedRegs.map((r) => r.id));
+      const updatedList = registrationsRef.current.map((r) =>
+        changedIds.has(r.id) ? { ...r, certificateIssued: false } : r
+      );
+      applyRegistrationsState(updatedList, { persist: true });
       setFirebaseSyncError(null);
       return changedRegs.length;
     } catch (err) {
-      setFirebaseSyncError('Erro ao liberar certificados em lote no banco de dados.');
+      setFirebaseSyncError('Erro ao bloquear certificados em lote no banco de dados.');
       throw err;
     }
   };
@@ -1141,15 +1190,14 @@ export default function App() {
 
   const handleToggleCheckIn = async (regId: string): Promise<Registration> => {
     const current = registrationsRef.current.find((r) => r.id === regId);
-    if (!current) {
-      throw new Error('REGISTRATION_NOT_FOUND');
-    }
+    if (!current) throw new Error('REGISTRATION_NOT_FOUND');
     const isNowPresent = current.status !== 'presente';
+    // Dupla Trava: check-in marca presença sem liberar certificado automaticamente.
     const nextReg: Registration = {
       ...current,
       status: isNowPresent ? ('presente' as const) : ('confirmada' as const),
       checkedInAt: isNowPresent ? new Date().toISOString() : undefined,
-      certificateIssued: isNowPresent
+      certificateIssued: false
     };
 
     try {
@@ -1169,15 +1217,14 @@ export default function App() {
     newStatus: 'confirmada' | 'presente' | 'cancelada'
   ): Promise<Registration> => {
     const current = registrationsRef.current.find((r) => r.id === id);
-    if (!current) {
-      throw new Error('REGISTRATION_NOT_FOUND');
-    }
+    if (!current) throw new Error('REGISTRATION_NOT_FOUND');
     const isPresent = newStatus === 'presente';
+    // Dupla Trava: check-in nunca libera certificado automaticamente.
     const nextReg: Registration = {
       ...current,
       status: newStatus,
       checkedInAt: isPresent ? (current.checkedInAt || new Date().toISOString()) : undefined,
-      certificateIssued: isPresent
+      certificateIssued: isPresent && current.status === 'presente' ? Boolean(current.certificateIssued) : false
     };
 
     try {
@@ -1245,10 +1292,14 @@ export default function App() {
   ): Promise<AdminBatchImportResult> => {
     const baselineRegs = registrations.length > 0 ? registrations : loadStoredData().registrations;
     const existingCpfMap = new Set(
-      baselineRegs.map((r) => (r.cpf || '').replace(/\D/g, '')).filter(Boolean)
+      baselineRegs
+        .map((r) => (r.cpf || '').replace(/\D/g, ''))
+        .filter((d) => d.length === 11 && d !== '00000000000')
     );
     const existingEmailMap = new Set(
-      baselineRegs.map((r) => (r.email || '').toLowerCase().trim()).filter(Boolean)
+      baselineRegs
+        .map((r) => (r.email || '').toLowerCase().trim())
+        .filter((e) => e.length >= 5)
     );
 
     const trulyNew: Registration[] = [];
@@ -1256,8 +1307,10 @@ export default function App() {
     const updatedNotesById = new Map<string, Registration>();
 
     for (const item of newBatch) {
-      const cleanCpf = (item.cpf || '').replace(/\D/g, '');
-      const cleanEmail = (item.email || '').toLowerCase().trim();
+      const rawCpfDigits = (item.cpf || '').replace(/\D/g, '');
+      const cleanCpf = rawCpfDigits.length === 11 && rawCpfDigits !== '00000000000' ? rawCpfDigits : '';
+      const rawEmail = (item.email || '').toLowerCase().trim();
+      const cleanEmail = rawEmail.length >= 5 ? rawEmail : '';
 
       const isDuplicate =
         (cleanCpf && existingCpfMap.has(cleanCpf)) ||
@@ -2044,6 +2097,9 @@ export default function App() {
               certificateDownloads={certificateDownloads}
               onToggleCertificateIssued={handleToggleCertificateIssued}
               onReleaseAllPresentCertificates={handleReleaseAllPresentCertificates}
+              onLockAllCertificates={handleLockAllCertificates}
+              onAuditCertificateParity={handleAuditCertificateParity}
+              onReconcileCertificatePermissions={handleReconcileCertificatePermissions}
               onPreviewCertificate={handleManagerPreviewCertificate}
               firebaseSyncState={{
                 isConnected: Boolean(firebaseUser),

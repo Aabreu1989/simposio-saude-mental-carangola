@@ -89,7 +89,7 @@ export const EmailJsSettingsCard: React.FC<EmailJsSettingsCardProps> = ({
       participant_code: 'SM-CAR-2026-TESTE',
       registration_code: 'SM-CAR-2026-TESTE',
       certificate_code: 'SM-CAR-2026-TESTE',
-      event_program: '07h30 Credenciamento | 08h00 Café com acolhimento | 08h30 Abertura oficial | 09h30 Mesa 1 (Med. Camila Lima) | 13h00 Mesa 2 (Med. Raquel Pinheiro) | 14h45 Mesa 3 (Med. Christine Vianna) | 16h00 Encerramento',
+      event_program: '07h30 Credenciamento | 08h00 Café com acolhimento | 08h30 Abertura oficial | 09h15 A arte que nos conecta (CAPS Livremente) | 09h30 Mesa 1 (Med. Camila Lima) | 11h30 Almoço | 13h00 Centro de Convivência | 13h30 Mesa 2 (Med. Raquel Pinheiro) | 14h30 Mesa 3 (Med. Christine Vianna) | 15h30 Debate do dia | 16h00 Encerramento',
       schedule_link: scheduleUrl,
       certificate_link: certificateUrl,
       certificate_instructions: `Valide sua presença no dia 08/12 na UEMG Carangola e baixe o certificado de 8 horas no link ${certificateUrl} usando o seu número de participante SM-CAR-2026-TESTE.`,
@@ -102,7 +102,7 @@ export const EmailJsSettingsCard: React.FC<EmailJsSettingsCardProps> = ({
       participant_institution: 'Secretaria Municipal de Saúde',
       sus_care_level: 'Atenção Primária / RAPS',
       subject: 'Teste de Confirmação de Inscrição [Nº SM-CAR-2026-TESTE] · SUS Carangola',
-      message_html: `<div style="font-family: sans-serif; padding: 20px;"><h2>Inscrição Confirmada</h2><p>Número de Participante (mesmo do Certificado): <strong>SM-CAR-2026-TESTE</strong></p><p><strong>Programa:</strong> 07h30 Credenciamento | 08h00 Café com acolhimento | 08h30 Abertura oficial | 09h30 Mesa 1 | 13h00 Mesa 2 | 14h45 Mesa 3 | 16h00 Encerramento</p><p><a href="${scheduleUrl}">Acessar Programa Oficial</a></p><p><a href="${certificateUrl}">Baixar Certificado</a></p></div>`,
+      message_html: `<div style="font-family: sans-serif; padding: 20px;"><h2>Inscrição Confirmada</h2><p>Número de Participante (mesmo do Certificado): <strong>SM-CAR-2026-TESTE</strong></p><p><strong>Programa:</strong> 07h30 Credenciamento | 08h00 Café com acolhimento | 08h30 Abertura oficial | 09h15 CAPS Livremente | 09h30 Mesa 1 | 13h00 Centro de Convivência | 13h30 Mesa 2 | 14h30 Mesa 3 | 15h30 Debate do dia | 16h00 Encerramento</p><p><a href="${scheduleUrl}">Acessar Programa Oficial</a></p><p><a href="${certificateUrl}">Baixar Certificado</a></p></div>`,
       message_text: `Inscrição Confirmada\nNúmero de Participante (mesmo do Certificado): SM-CAR-2026-TESTE\nPrograma: ${scheduleUrl}\nCertificado: ${certificateUrl}`
     };
 
