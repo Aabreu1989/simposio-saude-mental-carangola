@@ -365,6 +365,18 @@ export const broadcastRealtimeUpdate = (key: string): boolean => {
   }
 };
 
+export const CANCELLED_SPEAKER_IDS = new Set<string>(['spk-juliana-grs']);
+
+export const isCancelledSpeakerProfile = (
+  s?: (SpeakerProfile & { deleted?: boolean }) | null
+): boolean => {
+  if (!s) return false;
+  if (s.id && CANCELLED_SPEAKER_IDS.has(s.id)) return true;
+  const normName = (s.name || '').trim().toLowerCase();
+  const normInst = (s.institution || '').trim().toLowerCase();
+  return normName === 'juliana' && normInst === 'grs';
+};
+
 export const mergeSpeakersWithDefaults = (
   incomingList: SpeakerProfile[],
   currentList: SpeakerProfile[] = [],
@@ -372,10 +384,16 @@ export const mergeSpeakersWithDefaults = (
   options?: { authoritativeRemote?: boolean }
 ): SpeakerProfile[] => {
   const effectiveDeleted = new Set<string>(deletedIds ?? getDeletedSpeakerIds());
+  CANCELLED_SPEAKER_IDS.forEach((id) => effectiveDeleted.add(id));
   const isAuthoritativeRemote = Boolean(options?.authoritativeRemote);
 
   const isDeletedSpeakerDoc = (s?: (SpeakerProfile & { deleted?: boolean }) | null): boolean =>
-    Boolean(s && (s.deleted === true || (s.id && effectiveDeleted.has(s.id))));
+    Boolean(
+      s &&
+        (s.deleted === true ||
+          isCancelledSpeakerProfile(s) ||
+          (s.id && effectiveDeleted.has(s.id)))
+    );
 
   (incomingList || []).forEach((s) => {
     if (s && s.id && (s as SpeakerProfile & { deleted?: boolean }).deleted === true) {
@@ -1015,7 +1033,11 @@ export const getCertificateDesign = (config: EventConfig): CertificateDesignConf
   const merged: CertificateDesignConfig = isUntouchedLegacyWhiteDesign
     ? {
         ...INITIAL_CERTIFICATE_DESIGN,
-        signature1ImageUrl: incoming?.signature2ImageUrl || incoming?.signature1ImageUrl || ''
+        signature1ImageUrl:
+          incoming?.signature2ImageUrl ||
+          incoming?.signature1ImageUrl ||
+          INITIAL_CERTIFICATE_DESIGN.signature1ImageUrl ||
+          ''
       }
     : {
         ...INITIAL_CERTIFICATE_DESIGN,
@@ -1025,18 +1047,45 @@ export const getCertificateDesign = (config: EventConfig): CertificateDesignConf
               signature1Name: INITIAL_CERTIFICATE_DESIGN.signature1Name,
               signature1Role: INITIAL_CERTIFICATE_DESIGN.signature1Role,
               signature1Org: INITIAL_CERTIFICATE_DESIGN.signature1Org,
-              signature1ImageUrl: incoming?.signature2ImageUrl || '',
+              signature1ImageUrl:
+                incoming?.signature2ImageUrl || INITIAL_CERTIFICATE_DESIGN.signature1ImageUrl || '',
               signature2Name: INITIAL_CERTIFICATE_DESIGN.signature2Name,
               signature2Role: INITIAL_CERTIFICATE_DESIGN.signature2Role,
               signature2Org: INITIAL_CERTIFICATE_DESIGN.signature2Org,
-              signature2ImageUrl: '',
+              signature2ImageUrl: INITIAL_CERTIFICATE_DESIGN.signature2ImageUrl || '',
               signature3Name: INITIAL_CERTIFICATE_DESIGN.signature3Name,
               signature3Role: INITIAL_CERTIFICATE_DESIGN.signature3Role,
               signature3Org: INITIAL_CERTIFICATE_DESIGN.signature3Org,
-              signature3ImageUrl: ''
+              signature3ImageUrl: INITIAL_CERTIFICATE_DESIGN.signature3ImageUrl || ''
             }
           : {})
       };
+
+  // Auto-vincula assinaturas HD oficiais quando o campo salvo ainda estiver vazio
+  if (
+    !merged.signature1ImageUrl &&
+    (merged.signature1Name || '').trim().toLowerCase().startsWith('gisella loiola') &&
+    INITIAL_CERTIFICATE_DESIGN.signature1ImageUrl
+  ) {
+    merged.signature1ImageUrl = INITIAL_CERTIFICATE_DESIGN.signature1ImageUrl;
+  }
+  if ((merged.signature2Name || '').trim() === 'Christine Vianna') {
+    merged.signature2Name = INITIAL_CERTIFICATE_DESIGN.signature2Name;
+  }
+  if (
+    !merged.signature2ImageUrl &&
+    (merged.signature2Name || '').trim().toLowerCase().startsWith('christine vianna') &&
+    INITIAL_CERTIFICATE_DESIGN.signature2ImageUrl
+  ) {
+    merged.signature2ImageUrl = INITIAL_CERTIFICATE_DESIGN.signature2ImageUrl;
+  }
+  if (
+    !merged.signature3ImageUrl &&
+    (merged.signature3Name || '').trim().toLowerCase().startsWith('camila oliveira') &&
+    INITIAL_CERTIFICATE_DESIGN.signature3ImageUrl
+  ) {
+    merged.signature3ImageUrl = INITIAL_CERTIFICATE_DESIGN.signature3ImageUrl;
+  }
 
   merged.bannerImageUrl = sanitizeCertificateBannerUrl(merged.bannerImageUrl);
   if (!merged.bannerImageUrl) {

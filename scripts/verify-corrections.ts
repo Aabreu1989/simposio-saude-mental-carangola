@@ -2886,19 +2886,19 @@ async function runTests() {
       });
 
       try {
-        await deleteSpeakerInDb('spk-juliana-grs');
+        await deleteSpeakerInDb('spk-gisele-souza');
       } catch (err: any) {
         unauthRejected = String(err?.message || '').includes('ADMIN_AUTH_REQUIRED');
       }
 
       setAdminSessionCheckerForTests(async () => true);
-      await deleteSpeakerInDb('spk-juliana-grs');
+      await deleteSpeakerInDb('spk-gisele-souza');
       await deleteSpeakerInDb('spk-custom-removido-99');
       await saveAllSpeakersToDb([SPEAKERS_PROFILES[0]]);
 
       assert(
         unauthRejected &&
-          officialDeleteCall?.id === 'spk-juliana-grs' &&
+          officialDeleteCall?.id === 'spk-gisele-souza' &&
           officialDeleteCall?.isOfficial === true &&
           officialDeleteCall?.tombstone?.deleted === true &&
           typeof officialDeleteCall?.tombstone?.deletedAt === 'string' &&
@@ -2934,27 +2934,27 @@ async function runTests() {
       const withCustom = mergeSpeakersWithDefaults([customSpk], []);
       const hadCustomBefore = withCustom.some((s) => s.id === 'spk-custom-temp-01');
 
-      addDeletedSpeakerId('spk-juliana-grs');
+      addDeletedSpeakerId('spk-gisele-souza');
       const afterAuthoritativeEmptySnapshot = mergeSpeakersWithDefaults(
         [],
         withCustom,
-        new Set(['spk-juliana-grs']),
+        new Set(['spk-gisele-souza']),
         { authoritativeRemote: true }
       );
       saveSpeakersToStorage(afterAuthoritativeEmptySnapshot);
       const reloadedAfterDelete = loadStoredData();
 
-      removeDeletedSpeakerId('spk-juliana-grs');
+      removeDeletedSpeakerId('spk-gisele-souza');
       const restoredList = mergeSpeakersWithDefaults([], [], new Set(), { authoritativeRemote: true });
 
       assert(
         hadCustomBefore &&
-          !afterAuthoritativeEmptySnapshot.some((s) => s.id === 'spk-juliana-grs') &&
+          !afterAuthoritativeEmptySnapshot.some((s) => s.id === 'spk-gisele-souza') &&
           !afterAuthoritativeEmptySnapshot.some((s) => s.id === 'spk-custom-temp-01') &&
-          !reloadedAfterDelete.speakers.some((s) => s.id === 'spk-juliana-grs') &&
+          !reloadedAfterDelete.speakers.some((s) => s.id === 'spk-gisele-souza') &&
           !reloadedAfterDelete.speakers.some((s) => s.id === 'spk-custom-temp-01') &&
           getDeletedSpeakerIds().size === 0 &&
-          restoredList.some((s) => s.id === 'spk-juliana-grs'),
+          restoredList.some((s) => s.id === 'spk-gisele-souza'),
         '14.16 Palestrantes excluídos (oficiais e customizados) nunca ressuscitam em F5 nem em snapshot remoto autoritativo',
         suite14
       );
@@ -3957,7 +3957,8 @@ async function runTests() {
   const builtLongSubId = buildSubscriberIdFromRegistrationId(longValidRegId);
 
   assert(
-    allSpeakers.length === 22 && !allSpeakers.some((s) => s.id === 'spk-marcos-alexandre') &&
+    allSpeakers.length === 21 && !allSpeakers.some((s) => s.id === 'spk-marcos-alexandre') &&
+      !allSpeakers.some((s) => s.id === 'spk-juliana-grs') &&
       allSpeakers.some((s) => s.id === 'spk-thaiz-muniz') &&
       allSpeakers.some((s) => s.id === 'spk-gisella-consensa') &&
       initialSubs.length === 0 &&
@@ -5832,8 +5833,11 @@ async function runTests() {
     const certCaptureSlice = defaultCertHtml.slice(defaultCertHtml.indexOf('id="cert-sheet-capture"'));
     assert(
       certCaptureSlice.includes('Gisella Loiola Consensa') &&
-        certCaptureSlice.includes('Christine Vianna') &&
+        certCaptureSlice.includes('Christine Vianna Algarves Magalhães') &&
         certCaptureSlice.includes('Camila Oliveira Carneiro Lima') &&
+        certCaptureSlice.includes('/assets/assinatura-gisella-consensa.png') &&
+        certCaptureSlice.includes('/assets/assinatura-christine-vianna.png') &&
+        certCaptureSlice.includes('/assets/assinatura-camila-lima.png') &&
         certCaptureSlice.includes('Profissão:') &&
         !certCaptureSlice.includes('Livro RAPS') &&
         !certCaptureSlice.includes('REG:') &&
@@ -5848,6 +5852,41 @@ async function runTests() {
         !adminDashSrc.includes('Liberar Certificado') &&
         adminDashSrc.includes('renderPaginationBar'),
       '18.7 Dupla Trava (1-clique), Botão Único Check-in, Paginação e Certificado Oficial com 3 Assinaturas + PDF Transparente',
+      suite18
+    );
+
+    // 18.9: Regressão — 3 Assinaturas HD, Remoção definitiva da Juliana (GRS) e Correções Ortográficas da Programação
+    const sch7 = INITIAL_SCHEDULE.find((s) => s.id === 'sch-7');
+    const sch8 = INITIAL_SCHEDULE.find((s) => s.id === 'sch-8');
+    const sch9 = INITIAL_SCHEDULE.find((s) => s.id === 'sch-9');
+    const julianaBlocked = mergeSpeakersWithDefaults(
+      [
+        {
+          id: 'spk-juliana-grs',
+          name: 'Juliana',
+          role: 'Debatedora',
+          institution: 'GRS',
+          sessionGroup: 'mesa-2',
+          sessionLabel: 'Mesa 2',
+          sessionTime: '13:30 – 14:30',
+          bio: '',
+          socials: {}
+        }
+      ],
+      []
+    );
+    assert(
+      fs.existsSync(path.join(process.cwd(), 'public/assets/assinatura-gisella-consensa.png')) &&
+        fs.existsSync(path.join(process.cwd(), 'public/assets/assinatura-christine-vianna.png')) &&
+        fs.existsSync(path.join(process.cwd(), 'public/assets/assinatura-camila-lima.png')) &&
+        !SPEAKERS_PROFILES.some((s) => s.id === 'spk-juliana-grs' || (s.name === 'Juliana' && s.institution === 'GRS')) &&
+        !julianaBlocked.some((s) => s.id === 'spk-juliana-grs' || s.institution === 'GRS') &&
+        !sch8?.speakers?.some((s) => s.name === 'Juliana' || s.institution === 'GRS') &&
+        sch7?.title === 'Apresentação Centro de Convivência' &&
+        sch9?.mediator?.institution.includes('judicialização') &&
+        sch9?.description.includes('judicialização') &&
+        !sch9?.description.includes('judiciarização'),
+      '18.9 3 Assinaturas HD transparentes, remoção definitiva de Juliana (GRS) e ortografia oficial da programação',
       suite18
     );
 

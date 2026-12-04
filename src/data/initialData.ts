@@ -30,15 +30,15 @@ export const INITIAL_CERTIFICATE_DESIGN: CertificateDesignConfig = {
   signature1Name: 'Gisella Loiola Consensa',
   signature1Role: 'Secretária Municipal de Saúde',
   signature1Org: 'Secretaria Municipal de Saúde · Carangola/MG',
-  signature1ImageUrl: '',
-  signature2Name: 'Christine Vianna',
+  signature1ImageUrl: '/assets/assinatura-gisella-consensa.png',
+  signature2Name: 'Christine Vianna Algarves Magalhães',
   signature2Role: 'Arteterapeuta · Supervisora Clínico-Institucional da RAPS',
   signature2Org: 'Rede de Atenção Psicossocial · Carangola/MG',
-  signature2ImageUrl: '',
+  signature2ImageUrl: '/assets/assinatura-christine-vianna.png',
   signature3Name: 'Camila Oliveira Carneiro Lima',
   signature3Role: 'Fisioterapeuta · Superintendente de Saúde Mental',
   signature3Org: 'Superintendência de Saúde Mental · Carangola/MG',
-  signature3ImageUrl: ''
+  signature3ImageUrl: '/assets/assinatura-camila-lima.png'
 };
 
 export const INITIAL_BADGE_DESIGN: BadgeDesignConfig = {
@@ -268,7 +268,7 @@ export const INITIAL_SCHEDULE: ScheduleSession[] = [
     id: 'sch-7',
     timeStart: '13:00',
     timeEnd: '13:30',
-    title: 'Apresentaçao Centro de Convivência',
+    title: 'Apresentação Centro de Convivência',
     type: 'plenaria',
     location: 'Auditório UEMG Carangola',
     description: 'Poemas que encantam: palavras que abraçam, provocam e fazem pensar.\nMomento cultural e de sensibilização.'
@@ -291,11 +291,6 @@ export const INITIAL_SCHEDULE: ScheduleSession[] = [
         name: 'Gisele de Souza Gomes',
         role: 'Assistente Social',
         institution: 'UFJF · CAPS I Carangola'
-      },
-      {
-        name: 'Juliana',
-        role: 'Debatedora',
-        institution: 'GRS'
       }
     ],
     description: 'Tema: O hospital geral, leitos de retaguarda e pronto socorro.'
@@ -311,7 +306,7 @@ export const INITIAL_SCHEDULE: ScheduleSession[] = [
     mediator: {
       name: 'Christine Vianna',
       role: 'Mediadora',
-      institution: 'Mesa 3 · A judiciarização da saúde mental e o cuidado em liberdade'
+      institution: 'Mesa 3 · A judicialização da saúde mental e o cuidado em liberdade'
     },
     speakers: [
       {
@@ -330,7 +325,7 @@ export const INITIAL_SCHEDULE: ScheduleSession[] = [
         institution: 'CAPS I de Espera Feliz'
       }
     ],
-    description: 'Tema:  A judiciarização da saúde mental e o cuidado em liberdade'
+    description: 'Tema: A judicialização da saúde mental e o cuidado em liberdade'
   },
   {
     id: 'sch-10',
@@ -913,17 +908,6 @@ export const SPEAKERS_PROFILES: SpeakerProfile[] = [
     photoUrl: 'https://lh3.googleusercontent.com/d/1oTUz3LV55E7_oFaiJuonOk4UzpcFfZ-1',
     photoPosition: 'center 18%',
     bio: 'Assistente Social, graduada pela Universidade Federal de Juiz de Fora (UFJF), especialista em Saúde Mental pela mesma instituição. Possui formação em Terapia Familiar e Psicanálise, além de participação no curso Nós na Rede, da Fundação Oswaldo Cruz (Fiocruz). Atua na área da Saúde Mental desde sua formação acadêmica, período em que participou de pesquisa nos hospitais psiquiátricos de Juiz de Fora. Possui experiência profissional em clínica psiquiátrica, tendo atuado também na construção da rede de atenção psicossocial de Carangola, integrando a primeira equipe do CAPS I do município.',
-    socials: {}
-  },
-  {
-    id: 'spk-juliana-grs',
-    name: 'Juliana',
-    role: 'Debatedora',
-    institution: 'GRS',
-    sessionGroup: 'mesa-2',
-    sessionLabel: 'Mesa 2 · Hospital Geral e Urgência',
-    sessionTime: '13:30 – 14:30',
-    bio: '',
     socials: {}
   },
   {

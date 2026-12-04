@@ -369,10 +369,10 @@ export const generateCertificateHTML = (
           .map(
             (signer, idx) => `
           <div style="flex:1 1 33.33%;min-width:0;text-align:center;">
-            <div style="height:54px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:2px;position:relative;z-index:2;">
+            <div style="height:58px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:0px;position:relative;z-index:2;">
               ${
                 signer.src
-                  ? `<img src="${escapeHtml(signer.src)}" alt="Assinatura ${idx + 1}" style="max-height:56px;max-width:225px;object-fit:contain;display:block;mix-blend-mode:multiply;margin-bottom:-4px;" />`
+                  ? `<img src="${escapeHtml(signer.src)}" alt="Assinatura ${idx + 1}" style="max-height:${signer.src.includes('assinatura-camila-lima') ? '64px' : '58px'};max-width:215px;object-fit:contain;display:block;mix-blend-mode:multiply;margin-bottom:${signer.src.includes('assinatura-gisella-consensa') ? '-13px' : signer.src.includes('assinatura-camila-lima') ? '-20px' : '-1px'};" />`
                   : ''
               }
             </div>

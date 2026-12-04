@@ -790,11 +790,11 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
               <div key={idx} style={{ flex: '1 1 33.33%', minWidth: 0, textAlign: 'center' }}>
                 <div
                   style={{
-                    height: '54px',
+                    height: '58px',
                     display: 'flex',
                     alignItems: 'flex-end',
                     justifyContent: 'center',
-                    paddingBottom: '2px',
+                    paddingBottom: '0px',
                     position: 'relative',
                     zIndex: 2
                   }}
@@ -804,12 +804,16 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
                       src={signer.img}
                       alt={`Assinatura de ${signer.name}`}
                       style={{
-                        maxHeight: '56px',
-                        maxWidth: '225px',
+                        maxHeight: signer.img.includes('assinatura-camila-lima') ? '64px' : '58px',
+                        maxWidth: '215px',
                         objectFit: 'contain',
                         display: 'block',
                         mixBlendMode: 'multiply',
-                        marginBottom: '-4px'
+                        marginBottom: signer.img.includes('assinatura-gisella-consensa')
+                          ? '-13px'
+                          : signer.img.includes('assinatura-camila-lima')
+                            ? '-20px'
+                            : '-1px'
                       }}
                     />
                   ) : null}
