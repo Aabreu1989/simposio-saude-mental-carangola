@@ -6,6 +6,7 @@ import dotenv from 'dotenv';
 import confirmRegistrationHandler from './api/email/confirm-registration.ts';
 import emailStatusHandler from './api/email/status.ts';
 import mapsConfigHandler from './api/maps/config.ts';
+import socialPhotoHandler from './api/social/photo.ts';
 
 dotenv.config();
 
@@ -45,6 +46,11 @@ app.all('/api/maps/config', (req, res) => {
 // Gmail SMTP & Firebase Admin Readiness Status (no secrets exposed)
 app.all('/api/email/status', (req, res) => {
   emailStatusHandler(req, res);
+});
+
+// Mural Social Photo Upload & Serving (Firestore-backed, Spark-compatible)
+app.all('/api/social/photo', async (req, res) => {
+  await socialPhotoHandler(req, res);
 });
 
 // Official Registration Confirmation Email Endpoint (Gmail SMTP via Nodemailer)
