@@ -3175,29 +3175,44 @@ const compressImageBlobToJpegDataUrl = (blob: Blob): Promise<string> => {
     img.onload = () => {
       try {
         URL.revokeObjectURL(url);
-        const maxSide = 1200;
-        let w = img.naturalWidth || img.width || 800;
-        let h = img.naturalHeight || img.height || 600;
-        if (w > maxSide || h > maxSide) {
-          if (w >= h) {
-            h = Math.round((h * maxSide) / w);
-            w = maxSide;
-          } else {
-            w = Math.round((w * maxSide) / h);
-            h = maxSide;
+        const origW = img.naturalWidth || img.width || 800;
+        const origH = img.naturalHeight || img.height || 600;
+        const attempts: Array<{ maxSide: number; quality: number }> = [
+          { maxSide: 1200, quality: 0.78 },
+          { maxSide: 1024, quality: 0.68 },
+          { maxSide: 860, quality: 0.58 },
+          { maxSide: 720, quality: 0.48 }
+        ];
+        const MAX_TARGET_DATA_URL_LEN = 480 * 1024;
+        let lastDataUrl = '';
+        for (const attempt of attempts) {
+          let w = origW;
+          let h = origH;
+          if (w > attempt.maxSide || h > attempt.maxSide) {
+            if (w >= h) {
+              h = Math.round((h * attempt.maxSide) / w);
+              w = attempt.maxSide;
+            } else {
+              w = Math.round((w * attempt.maxSide) / h);
+              h = attempt.maxSide;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Canvas 2D indisponível.'));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+          lastDataUrl = canvas.toDataURL('image/jpeg', attempt.quality);
+          if (lastDataUrl.length <= MAX_TARGET_DATA_URL_LEN) {
+            resolve(lastDataUrl);
+            return;
           }
         }
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Canvas 2D indisponível.'));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
-        resolve(dataUrl);
+        resolve(lastDataUrl);
       } catch (err) {
         reject(err);
       }

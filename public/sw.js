@@ -1,5 +1,5 @@
 // Service Worker for Simpósio de Saúde Mental Carangola (SUS MG)
-const CACHE_NAME = 'simposio-carangola-v2';
+const CACHE_NAME = 'simposio-carangola-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
