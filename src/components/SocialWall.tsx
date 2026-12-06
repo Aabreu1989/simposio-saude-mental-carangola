@@ -22,11 +22,8 @@ import {
 import { EventConfig, SocialPost } from '../types.ts';
 import { DEFAULT_EVENT_HASHTAGS, INITIAL_EVENT_CONFIG } from '../data/initialData.ts';
 import { sortAndFilterPublicSocialPosts } from '../utils/helpers.ts';
-import {
-  ALLOWED_SOCIAL_IMAGE_MIME_TYPES,
-  MAX_SOCIAL_IMAGE_BYTES,
-  generateSecureToken
-} from '../services/firebaseDb.ts';
+import { generateSecureToken } from '../services/firebaseDb.ts';
+import { optimizePhotoFileForMural } from '../utils/socialImage.ts';
 import {
   ShareFormat,
   buildShareCaption,
@@ -134,6 +131,7 @@ export const SocialWall: React.FC<SocialWallProps> = ({
   const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
   const [imageUploadError, setImageUploadError] = useState<string | null>(null);
   const [isSubmittingPost, setIsSubmittingPost] = useState(false);
+  const [isProcessingImage, setIsProcessingImage] = useState(false);
   const [submitPostError, setSubmitPostError] = useState<string | null>(null);
   const [wallNotice, setWallNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [likingPostIds, setLikingPostIds] = useState<Record<string, boolean>>({});
@@ -233,43 +231,40 @@ export const SocialWall: React.FC<SocialWallProps> = ({
     }
   };
 
-  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setImageUploadError(null);
     setSubmitPostError(null);
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size <= 0) {
+    // Toda foto é aceita: é otimizada automaticamente para um JPEG leve antes de qualquer envio/armazenamento
+    setIsProcessingImage(true);
+    try {
+      const optimizedFile = await optimizePhotoFileForMural(file);
+      const previewDataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') resolve(reader.result);
+          else reject(new Error('READ_FAILED'));
+        };
+        reader.onerror = () => reject(new Error('READ_FAILED'));
+        reader.readAsDataURL(optimizedFile);
+      });
+      setSelectedImageFile(optimizedFile);
+      setImagePreview(previewDataUrl);
+    } catch {
       handleClearImage();
-      setImageUploadError('O arquivo de imagem selecionado está vazio.');
-      return;
+      setImageUploadError(
+        'Este navegador não conseguiu abrir essa foto (formato não reconhecido). Escolha a foto pela galeria ou tire um print da imagem e anexe novamente.'
+      );
+    } finally {
+      setIsProcessingImage(false);
     }
-    if (file.size > MAX_SOCIAL_IMAGE_BYTES) {
-      handleClearImage();
-      setImageUploadError('A imagem selecionada excede o limite máximo permitido de 5MB.');
-      return;
-    }
-    const normalizedType = (file.type || '').toLowerCase().trim();
-    if (!ALLOWED_SOCIAL_IMAGE_MIME_TYPES.has(normalizedType)) {
-      handleClearImage();
-      setImageUploadError('Formato de arquivo inválido. Selecione uma imagem JPEG, PNG ou WebP.');
-      return;
-    }
-    setSelectedImageFile(file);
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      setImagePreview(typeof reader.result === 'string' ? reader.result : null);
-    };
-    reader.onerror = () => {
-      handleClearImage();
-      setImageUploadError('Não foi possível ler a imagem selecionada.');
-    };
-    reader.readAsDataURL(file);
   };
 
   const handleSubmitPost = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSubmittingPost) return;
+    if (isSubmittingPost || isProcessingImage) return;
 
     setSubmitPostError(null);
     const trimmedName = authorName.trim();
@@ -623,16 +618,21 @@ export const SocialWall: React.FC<SocialWallProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-stone-700 mb-1">Anexar Foto (Opcional · JPEG, PNG ou WebP até 5MB)</label>
+                  <label className="block text-xs font-bold text-stone-700 mb-1">Anexar Foto (Opcional · qualquer foto, otimizada automaticamente)</label>
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept="image/jpeg,image/png,image/webp"
+                    accept="image/*"
                     disabled={isSubmittingPost}
                     onChange={handleImageChange}
                     className="text-xs text-stone-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-semibold file:bg-[#0a3641] file:text-white hover:file:bg-[#0f4b59] cursor-pointer disabled:opacity-50"
                   />
-                  {imageUploadError && (
+                  {isProcessingImage && (
+                    <p className="mt-1.5 text-xs text-stone-600 font-medium flex items-center gap-1.5">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Otimizando foto...
+                    </p>
+                  )}                  {imageUploadError && (
                     <p className="mt-1.5 text-xs text-rose-600 font-medium">{imageUploadError}</p>
                   )}
                   {imagePreview && (
@@ -669,7 +669,7 @@ export const SocialWall: React.FC<SocialWallProps> = ({
                   </button>
                   <button
                     type="submit"
-                    disabled={isSubmittingPost}
+                    disabled={isSubmittingPost || isProcessingImage}
                     className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-bold text-white bg-[#0a3641] hover:bg-[#028090] rounded-lg cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
                   >
                     {isSubmittingPost ? (

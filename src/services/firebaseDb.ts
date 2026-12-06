@@ -68,6 +68,7 @@ import {
   type SocialPostsSnapshotMeta
 } from '../utils/helpers.ts';
 import { sanitizeSignatureImageUrl } from '../utils/signatureProcessor.ts';
+import { optimizePhotoForMural, blobToDataUrl } from '../utils/socialImage.ts';
 
 const app = getApps().some((a) => a.name === '[DEFAULT]') ? getApp() : initializeApp(firebaseConfig);
 export const firestoreAuth = getAuth(app);
@@ -3081,14 +3082,7 @@ export const setNewsletterAdapterForTests = (adapter: NewsletterStorageAdapter |
 // 1. SOCIAL WALL: FIRESTORE & FIREBASE STORAGE INTEGRATION
 // ============================================================================
 
-export const ALLOWED_SOCIAL_IMAGE_MIME_TYPES: ReadonlySet<string> = new Set([
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/webp'
-]);
-
-export const MAX_SOCIAL_IMAGE_BYTES = 5 * 1024 * 1024;
+// Toda foto é aceita (qualquer formato/tamanho): é otimizada para JPEG leve (<= ~450 KB) antes de ser guardada.
 
 const dataUrlToBlob = (dataUrl: string): Blob | null => {
   try {
@@ -3154,75 +3148,9 @@ export const validateSocialPostInput = (
     if (blobToUpload.size <= 0) {
       throw new Error('VALIDATION_ERROR: O arquivo de imagem selecionado está vazio.');
     }
-    if (blobToUpload.size > MAX_SOCIAL_IMAGE_BYTES) {
-      throw new Error('VALIDATION_ERROR: A imagem selecionada excede o limite máximo permitido de 5MB.');
-    }
-    const normalizedMime = (blobToUpload.type || '').toLowerCase().trim();
-    if (!ALLOWED_SOCIAL_IMAGE_MIME_TYPES.has(normalizedMime)) {
-      throw new Error(
-        'VALIDATION_ERROR: Formato de imagem não suportado. Utilize apenas JPEG, PNG ou WebP.'
-      );
-    }
   }
 
   return { authorName, authorRole, city, content, hashtags, blobToUpload };
-};
-
-const compressImageBlobToJpegDataUrl = (blob: Blob): Promise<string> => {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(blob);
-    const img = new Image();
-    img.onload = () => {
-      try {
-        URL.revokeObjectURL(url);
-        const origW = img.naturalWidth || img.width || 800;
-        const origH = img.naturalHeight || img.height || 600;
-        const attempts: Array<{ maxSide: number; quality: number }> = [
-          { maxSide: 1200, quality: 0.78 },
-          { maxSide: 1024, quality: 0.68 },
-          { maxSide: 860, quality: 0.58 },
-          { maxSide: 720, quality: 0.48 }
-        ];
-        const MAX_TARGET_DATA_URL_LEN = 480 * 1024;
-        let lastDataUrl = '';
-        for (const attempt of attempts) {
-          let w = origW;
-          let h = origH;
-          if (w > attempt.maxSide || h > attempt.maxSide) {
-            if (w >= h) {
-              h = Math.round((h * attempt.maxSide) / w);
-              w = attempt.maxSide;
-            } else {
-              w = Math.round((w * attempt.maxSide) / h);
-              h = attempt.maxSide;
-            }
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            reject(new Error('Canvas 2D indisponível.'));
-            return;
-          }
-          ctx.drawImage(img, 0, 0, w, h);
-          lastDataUrl = canvas.toDataURL('image/jpeg', attempt.quality);
-          if (lastDataUrl.length <= MAX_TARGET_DATA_URL_LEN) {
-            resolve(lastDataUrl);
-            return;
-          }
-        }
-        resolve(lastDataUrl);
-      } catch (err) {
-        reject(err);
-      }
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('Falha ao ler imagem para upload.'));
-    };
-    img.src = url;
-  });
 };
 
 export const saveSocialPostToDb = async (
@@ -3284,46 +3212,62 @@ export const saveSocialPostToDb = async (
     post.imageUrl && !post.imageUrl.startsWith('data:') ? post.imageUrl.trim() : undefined;
   let storagePath: string | undefined = post.storagePath;
 
-  // Se houver imagem anexada: tenta Firebase Storage e, se não disponível, usa endpoint serverless /api/social/photo (Firestore)
+  // Toda foto é aceita: primeiro é otimizada para JPEG leve; depois enviada ao endpoint serverless
+  // /api/social/photo (Firestore) e, só se ele falhar, ao Firebase Storage como alternativa.
   if (validated.blobToUpload) {
-    const mimeType = validated.blobToUpload.type.toLowerCase().trim();
-    const ext = mimeType.split('/')[1]?.replace('jpeg', 'jpg') || 'jpg';
-    const cleanPath = `social_posts/${id}/${Date.now()}_img.${ext}`;
-    const fileRef = storageRef(storage, cleanPath);
-
+    let optimizedBlob: Blob;
     try {
-      const snapshot = await uploadBytes(fileRef, validated.blobToUpload, {
-        contentType: mimeType,
-        customMetadata: { postId: id, author: validated.authorName }
-      });
-      const downloadUrl = await getDownloadURL(snapshot.ref);
-      if (!downloadUrl || downloadUrl.startsWith('data:') || downloadUrl.length > 1000) {
-        throw new Error('URL de download inválida retornada pelo Storage.');
-      }
-      finalImageUrl = downloadUrl;
-      storagePath = cleanPath;
+      optimizedBlob = await optimizePhotoForMural(validated.blobToUpload);
     } catch {
+      throw new Error(
+        'SOCIAL_IMAGE_UPLOAD_FAILED: Este navegador não conseguiu abrir essa foto (formato não reconhecido). Escolha a foto pela galeria ou tire um print da imagem e tente novamente. A publicação não foi gravada.'
+      );
+    }
+
+    let uploadedViaApi = false;
+    let apiErrorDetail = '';
+    try {
+      const dataUrl = await blobToDataUrl(optimizedBlob);
+      const resp = await fetch('/api/social/photo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dataUrl })
+      });
+      if (!resp.ok) {
+        const errBody = await resp.text().catch(() => '');
+        throw new Error(`HTTP ${resp.status} ${errBody}`);
+      }
+      const json = (await resp.json()) as { imageUrl?: string; storagePath?: string };
+      if (!json.imageUrl || json.imageUrl.length > 1000) {
+        throw new Error('URL inválida retornada pelo servidor.');
+      }
+      finalImageUrl = json.imageUrl;
+      storagePath = json.storagePath;
+      uploadedViaApi = true;
+    } catch (apiErr) {
+      apiErrorDetail = apiErr instanceof Error ? apiErr.message : String(apiErr);
+    }
+
+    if (!uploadedViaApi) {
+      const mimeType = (optimizedBlob.type || 'image/jpeg').toLowerCase().trim();
+      const ext = mimeType.split('/')[1]?.replace('jpeg', 'jpg') || 'jpg';
+      const cleanPath = `social_posts/${id}/${Date.now()}_img.${ext}`;
       try {
-        const dataUrl = await compressImageBlobToJpegDataUrl(validated.blobToUpload);
-        const resp = await fetch('/api/social/photo', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ dataUrl })
+        const fileRef = storageRef(storage, cleanPath);
+        const snapshot = await uploadBytes(fileRef, optimizedBlob, {
+          contentType: mimeType,
+          customMetadata: { postId: id, author: validated.authorName }
         });
-        if (!resp.ok) {
-          const errBody = await resp.text().catch(() => '');
-          throw new Error(`HTTP ${resp.status} ${errBody}`);
+        const downloadUrl = await getDownloadURL(snapshot.ref);
+        if (!downloadUrl || downloadUrl.startsWith('data:') || downloadUrl.length > 1000) {
+          throw new Error('URL de download inválida retornada pelo Storage.');
         }
-        const json = (await resp.json()) as { imageUrl?: string; storagePath?: string };
-        if (!json.imageUrl || json.imageUrl.length > 1000) {
-          throw new Error('URL inválida retornada pelo servidor.');
-        }
-        finalImageUrl = json.imageUrl;
-        storagePath = json.storagePath;
-      } catch (fallbackErr) {
-        const detail = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+        finalImageUrl = downloadUrl;
+        storagePath = cleanPath;
+      } catch (storageErr) {
+        const storageDetail = storageErr instanceof Error ? storageErr.message : String(storageErr);
         throw new Error(
-          `SOCIAL_IMAGE_UPLOAD_FAILED: Não foi possível enviar a foto para o servidor (${detail}). A publicação não foi gravada.`
+          `SOCIAL_IMAGE_UPLOAD_FAILED: Não foi possível enviar a foto para o servidor (${apiErrorDetail || storageDetail}). A publicação não foi gravada.`
         );
       }
     }

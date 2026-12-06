@@ -75,8 +75,6 @@ import {
   deleteSocialPostInDb,
   moderateSocialPostInDb,
   validateSocialPostInput,
-  ALLOWED_SOCIAL_IMAGE_MIME_TYPES,
-  MAX_SOCIAL_IMAGE_BYTES,
   setSocialPostsAdapterForTests,
   saveNotificationToDb,
   deleteNotificationInDb,
@@ -4959,26 +4957,32 @@ async function runTests() {
   const validJpegBlob = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: 'image/jpeg' });
   const validPngBlob = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: 'image/png' });
   const validWebpBlob = new Blob([new Uint8Array([0x52, 0x49, 0x46, 0x46])], { type: 'image/webp' });
-  const invalidGifBlob = new Blob([new Uint8Array([0x47, 0x49, 0x46, 0x38])], { type: 'image/gif' });
-  const invalidSvgBlob = new Blob(['<svg></svg>'], { type: 'image/svg+xml' });
+  // Contrato "nenhuma foto rejeitada": GIF/SVG/HEIC/tipo vazio e arquivos gigantes são aceitos e otimizados no upload
+  const gifBlob = new Blob([new Uint8Array([0x47, 0x49, 0x46, 0x38])], { type: 'image/gif' });
+  const heicBlob = new Blob([new Uint8Array([0x00, 0x00, 0x00, 0x18])], { type: 'image/heic' });
+  const noTypeBlob = new Blob([new Uint8Array([0x01, 0x02, 0x03, 0x04])], { type: '' });
   const emptyBlob = new Blob([], { type: 'image/png' });
-  const oversizedBlob = new Blob([new Uint8Array(MAX_SOCIAL_IMAGE_BYTES + 1)], { type: 'image/jpeg' });
+  const hugeBlob = new Blob([new Uint8Array(12 * 1024 * 1024)], { type: 'image/jpeg' });
 
   const validatedJpeg = validateSocialPostInput(makeValidSocialPostSample(), validJpegBlob);
   const validatedPng = validateSocialPostInput(makeValidSocialPostSample(), validPngBlob);
   const validatedWebp = validateSocialPostInput(makeValidSocialPostSample(), validWebpBlob);
+  const validatedGif = validateSocialPostInput(makeValidSocialPostSample(), gifBlob);
+  const validatedHeic = validateSocialPostInput(makeValidSocialPostSample(), heicBlob);
+  const validatedNoType = validateSocialPostInput(makeValidSocialPostSample(), noTypeBlob);
+  const validatedHuge = validateSocialPostInput(makeValidSocialPostSample(), hugeBlob);
+  const socialImageSrc17 = fs.readFileSync(path.join(process.cwd(), 'src/utils/socialImage.ts'), 'utf-8');
 
   assert(
-    ALLOWED_SOCIAL_IMAGE_MIME_TYPES.has('image/jpeg') &&
-      ALLOWED_SOCIAL_IMAGE_MIME_TYPES.has('image/jpg') &&
-      ALLOWED_SOCIAL_IMAGE_MIME_TYPES.has('image/png') &&
-      ALLOWED_SOCIAL_IMAGE_MIME_TYPES.has('image/webp') &&
-      !ALLOWED_SOCIAL_IMAGE_MIME_TYPES.has('image/gif') &&
-      !ALLOWED_SOCIAL_IMAGE_MIME_TYPES.has('image/svg+xml') &&
-      MAX_SOCIAL_IMAGE_BYTES === 5 * 1024 * 1024 &&
-      validatedJpeg.blobToUpload === validJpegBlob &&
+    validatedJpeg.blobToUpload === validJpegBlob &&
       validatedPng.blobToUpload === validPngBlob &&
       validatedWebp.blobToUpload === validWebpBlob &&
+      validatedGif.blobToUpload === gifBlob &&
+      validatedHeic.blobToUpload === heicBlob &&
+      validatedNoType.blobToUpload === noTypeBlob &&
+      validatedHuge.blobToUpload === hugeBlob &&
+      socialImageSrc17.includes('MAX_OPTIMIZED_PHOTO_DATA_URL_CHARS') &&
+      socialImageSrc17.includes("canvas.toDataURL('image/jpeg'") &&
       expectValidationReject(() => validateSocialPostInput(makeValidSocialPostSample({ authorName: 'A' }))) &&
       expectValidationReject(() => validateSocialPostInput(makeValidSocialPostSample({ authorRole: 'X' }))) &&
       expectValidationReject(() => validateSocialPostInput(makeValidSocialPostSample({ city: 'C' }))) &&
@@ -4995,11 +4999,8 @@ async function runTests() {
       expectValidationReject(() =>
         validateSocialPostInput(makeValidSocialPostSample({ imageUrl: 'data:image/png;base64,!!!invalid!!!' }))
       ) &&
-      expectValidationReject(() => validateSocialPostInput(makeValidSocialPostSample(), invalidGifBlob)) &&
-      expectValidationReject(() => validateSocialPostInput(makeValidSocialPostSample(), invalidSvgBlob)) &&
-      expectValidationReject(() => validateSocialPostInput(makeValidSocialPostSample(), emptyBlob)) &&
-      expectValidationReject(() => validateSocialPostInput(makeValidSocialPostSample(), oversizedBlob)),
-    '17.1 validateSocialPostInput aplica exatamente os limites de firestore.rules e storage.rules (comprimentos, MIME e 5MB)',
+      expectValidationReject(() => validateSocialPostInput(makeValidSocialPostSample(), emptyBlob)),
+    '17.1 validateSocialPostInput valida textos conforme firestore.rules e aceita QUALQUER foto (otimizada para JPEG leve no upload)',
     suite17
   );
 
@@ -5286,7 +5287,9 @@ async function runTests() {
     socialWallSource17.includes('sortAndFilterPublicSocialPosts(posts)') &&
       socialWallSource17.includes('handleClearImage') &&
       socialWallSource17.includes('setSelectedImageFile(null)') &&
-      socialWallSource17.includes('accept="image/jpeg,image/png,image/webp"') &&
+      socialWallSource17.includes('accept="image/*"') &&
+      socialWallSource17.includes('optimizePhotoFileForMural') &&
+      !socialWallSource17.includes('MAX_SOCIAL_IMAGE_BYTES') &&
       socialWallSource17.includes('await onAddPost(newPost, selectedImageFile || undefined)') &&
       socialWallSource17.includes('await onLikePost(postId)') &&
       adminDashSource17.includes('onModeratePost') &&
