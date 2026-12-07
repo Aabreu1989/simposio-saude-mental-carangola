@@ -2201,9 +2201,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <div className="text-[10px] sm:text-[11px] font-mono uppercase tracking-wider text-stone-300 flex flex-wrap items-center gap-1.5">
                   <span>Capacidade do Auditório:</span>
                   <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold ${
-                    remainingSpots <= 15 ? 'bg-rose-500 text-white' : 'bg-emerald-500 text-white'
+                    !config.isRegistrationOpen || remainingSpots <= 15 ? 'bg-rose-500 text-white' : 'bg-emerald-500 text-white'
                   }`}>
-                    {remainingSpots === 0 ? 'Esgotado' : remainingSpots <= 20 ? 'Últimas Vagas' : 'Vagas Abertas'}
+                    {!config.isRegistrationOpen
+                      ? 'Inscrições Encerradas'
+                      : remainingSpots === 0
+                        ? 'Esgotado'
+                        : remainingSpots <= 20
+                          ? 'Últimas Vagas'
+                          : 'Vagas Abertas'}
                   </span>
                 </div>
                 <div className="text-xs sm:text-sm font-bold text-white flex flex-wrap items-center gap-1.5 mt-0.5">
@@ -7319,6 +7325,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     className={`w-full px-3.5 py-2 text-sm rounded-lg border focus:outline-none focus:ring-1 transition-colors ${theme.input}`}
                   />
                 </div>
+              </div>
+
+              <div className="p-4 rounded-xl border border-stone-200 bg-stone-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-stone-800">
+                    Inscrições Públicas no Portal
+                  </div>
+                  <div className="text-[11px] text-stone-600 mt-0.5">
+                    {customConfig.isRegistrationOpen
+                      ? 'Abertas: novos participantes conseguem enviar o formulário público.'
+                      : 'Encerradas (Lotado): formulário público bloqueado em todo o portal.'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCustomConfig({
+                      ...customConfig,
+                      isRegistrationOpen: !customConfig.isRegistrationOpen
+                    })
+                  }
+                  className={`px-3.5 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-colors cursor-pointer shrink-0 ${
+                    customConfig.isRegistrationOpen
+                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      : 'bg-rose-600 hover:bg-rose-700 text-white'
+                  }`}
+                >
+                  {customConfig.isRegistrationOpen ? 'Status: Abertas (Clique para Encerrar)' : 'Status: Encerradas (Lotado)'}
+                </button>
               </div>
 
               <div>

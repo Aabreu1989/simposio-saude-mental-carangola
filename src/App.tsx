@@ -15,7 +15,7 @@ import {
   CertificateDownloadRecord,
   SpeakerProfile
 } from './types.ts';
-import { UserCheck, Sparkles, Home, Calendar, FileDown, Menu, MessageSquare } from 'lucide-react';
+import { UserCheck, Sparkles, Home, Calendar, FileDown, Menu, MessageSquare, Lock } from 'lucide-react';
 import { THEMATIC_AXES, INITIAL_SCHEDULE, INITIAL_EVENT_CONFIG, SPEAKERS_PROFILES, INITIAL_MATERIALS } from './data/initialData.ts';
 import {
   loadStoredData,
@@ -1114,6 +1114,14 @@ export default function App() {
       checkedInAt: undefined
     };
 
+    if (!config.isRegistrationOpen) {
+      return {
+        status: 'error',
+        registration: safeNewReg,
+        error: 'As inscrições para o Simpósio estão encerradas (todas as vagas foram preenchidas).'
+      };
+    }
+
     if (isQueued) {
       const updatedQueue = [safeNewReg, ...offlineQueue.filter((r) => r.id !== safeNewReg.id)];
       setOfflineQueue(updatedQueue);
@@ -1843,6 +1851,7 @@ export default function App() {
         isMobileMenuOpen={isMobileMenuOpen}
         setIsMobileMenuOpen={setIsMobileMenuOpen}
         notifications={notifications}
+        isRegistrationOpen={config.isRegistrationOpen}
       />
 
       {/* PWA / WebApp Install Banner: Appears every time someone enters the platform */}
@@ -1884,6 +1893,7 @@ export default function App() {
             existingRegistration={lastRegistered}
             onOpenCalendar={() => setIsCalendarOpen(true)}
             onOpenShare={() => setIsShareOpen(true)}
+            onOpenCertificate={handleOpenCertificate}
           />
         </main>
       ) : currentView === 'public' ? (
@@ -1978,17 +1988,27 @@ export default function App() {
                 <span className="text-[10px] font-bold tracking-tight mt-0.5">Programa</span>
               </button>
 
-              {/* Inscrição Destacada (Center Elevated Action) */}
+              {/* Inscrição / Encerrado (Center Elevated Action) */}
               <div className="flex justify-center -mt-4">
                 <button
                   type="button"
                   onClick={handleOpenRegistration}
-                  className="w-14 h-14 rounded-full bg-gradient-to-tr from-[#d96522] via-[#ea7a38] to-[#f28e52] text-white flex flex-col items-center justify-center shadow-lg shadow-[#ea7a38]/40 active:scale-90 border-2 border-white transition-all cursor-pointer hover:brightness-105"
-                  aria-label="Fazer Inscrição Gratuita"
-                  title="Fazer Inscrição Gratuita"
+                  className={`w-14 h-14 rounded-full text-white flex flex-col items-center justify-center shadow-lg active:scale-90 border-2 border-white transition-all cursor-pointer ${
+                    config.isRegistrationOpen
+                      ? 'bg-gradient-to-tr from-[#d96522] via-[#ea7a38] to-[#f28e52] shadow-[#ea7a38]/40 hover:brightness-105'
+                      : 'bg-slate-700 shadow-slate-700/30 hover:bg-slate-800'
+                  }`}
+                  aria-label={config.isRegistrationOpen ? 'Fazer Inscrição Gratuita' : 'Inscrições Encerradas'}
+                  title={config.isRegistrationOpen ? 'Fazer Inscrição Gratuita' : 'Inscrições Encerradas · Lotado'}
                 >
-                  <UserCheck className="w-4.5 h-4.5 text-white" />
-                  <span className="text-[7.5px] font-black uppercase tracking-tight leading-none mt-0.5">INSCREVER</span>
+                  {config.isRegistrationOpen ? (
+                    <UserCheck className="w-4.5 h-4.5 text-white" />
+                  ) : (
+                    <Lock className="w-4 h-4 text-amber-300" />
+                  )}
+                  <span className="text-[7px] font-black uppercase tracking-tight leading-none mt-0.5">
+                    {config.isRegistrationOpen ? 'INSCREVER' : 'LOTADO'}
+                  </span>
                 </button>
               </div>
 
@@ -2142,6 +2162,7 @@ export default function App() {
         existingRegistration={lastRegistered}
         onOpenCalendar={() => setIsCalendarOpen(true)}
         onOpenShare={() => setIsShareOpen(true)}
+        onOpenCertificate={handleOpenCertificate}
       />
 
       {/* Certificate Validation Modal */}

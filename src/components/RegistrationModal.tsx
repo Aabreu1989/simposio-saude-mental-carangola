@@ -181,6 +181,7 @@ interface RegistrationModalProps {
   existingRegistration?: Registration | null;
   onOpenShare?: () => void;
   onOpenCalendar?: () => void;
+  onOpenCertificate?: () => void;
   isStandalone?: boolean;
 }
 
@@ -196,8 +197,10 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   existingRegistration,
   onOpenShare,
   onOpenCalendar,
+  onOpenCertificate,
   isStandalone = false
 }) => {
+  const isRegOpen = config.isRegistrationOpen !== false;
   const [submittedVoucher, setSubmittedVoucher] = useState<Registration | null>(existingRegistration || null);
   const [registrationStatus, setRegistrationStatus] = useState<
     'idle' | 'confirmed' | 'already_exists' | 'pending_sync' | 'error'
@@ -295,6 +298,10 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError(null);
+    if (!isRegOpen) {
+      setSubmitError('As inscrições para o Simpósio estão encerradas (todas as vagas foram preenchidas).');
+      return;
+    }
     if (!validate()) return;
 
     setIsSubmitting(true);
@@ -479,7 +486,9 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
               1º Simpósio de Saúde Mental
             </h2>
             <p className="text-[11px] sm:text-xs text-stone-300 mt-0.5">
-              Inscrição Gratuita · Certificado Oficial SUS (8 Horas)
+              {isRegOpen
+                ? 'Inscrição Gratuita · Certificado Oficial SUS (8 Horas)'
+                : 'Inscrições Encerradas · Lotação Máxima Atingida'}
             </p>
           </div>
         </div>
@@ -513,7 +522,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
       </div>
 
       {/* Offline Warning Banner */}
-      {!isOnline && (
+      {!isOnline && isRegOpen && (
         <div className="bg-amber-50 px-6 py-2.5 border-b border-amber-200 flex items-center gap-2 text-xs text-amber-800">
           <WifiOff className="w-4 h-4 text-amber-600 shrink-0" />
           <span>
@@ -684,17 +693,23 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
 
               {/* Action buttons */}
               <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSubmittedVoucher(null);
-                    setConfirmationEmailResult(null);
-                  }}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-[#028090] bg-[#e2f0f2]/60 hover:bg-[#e2f0f2] rounded-xl transition-colors cursor-pointer"
-                >
-                  <UserCheck className="w-4 h-4" />
-                  <span>Inscrever Outro Participante</span>
-                </button>
+                {isRegOpen ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubmittedVoucher(null);
+                      setConfirmationEmailResult(null);
+                    }}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-[#028090] bg-[#e2f0f2]/60 hover:bg-[#e2f0f2] rounded-xl transition-colors cursor-pointer"
+                  >
+                    <UserCheck className="w-4 h-4" />
+                    <span>Inscrever Outro Participante</span>
+                  </button>
+                ) : (
+                  <div className="text-xs text-stone-500 font-medium self-center">
+                    Inscrições encerradas (lotação máxima atingida)
+                  </div>
+                )}
 
                 <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-2.5">
                   <button
@@ -716,6 +731,55 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                     <span>Concluir</span>
                   </button>
                 </div>
+              </div>
+            </div>
+          ) : !isRegOpen ? (
+            /* Registrations Closed State — Never allows new submission when full */
+            <div className="py-6 sm:py-8 px-2 sm:px-4 text-center space-y-5">
+              <div className="w-16 h-16 rounded-2xl bg-rose-50 border-2 border-rose-200 text-rose-700 flex items-center justify-center mx-auto shadow-xs">
+                <Lock className="w-8 h-8" />
+              </div>
+
+              <div className="space-y-2 max-w-md mx-auto">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-100 text-rose-800 text-[11px] font-black uppercase tracking-wider">
+                  Vagas Esgotadas · Auditório Lotado
+                </span>
+                <h3 className="text-xl sm:text-2xl font-black text-[#0a3641] leading-snug">
+                  Inscrições Encerradas
+                </h3>
+                <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
+                  Todas as vagas para o <strong>{config.editionTitle} {config.regionTitle}</strong> já foram preenchidas e não é possível realizar novas inscrições pela plataforma.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200/90 text-xs text-stone-700 max-w-md mx-auto space-y-1.5 text-left">
+                <div className="font-bold text-[#0a3641]">Já fez sua inscrição antes do encerramento?</div>
+                <p className="text-stone-600 leading-relaxed">
+                  Sua vaga continua garantida. No credenciamento ({config.eventDate}, às 07h30, na {config.locationName}), basta informar seu nome completo ou CPF à equipe de acolhimento.
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-2.5 pt-2">
+                {onOpenCertificate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenCertificate();
+                    }}
+                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-bold text-[#0a3641] bg-[#e2f0f2] hover:bg-[#cde5e9] rounded-xl transition-colors cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-4 h-4 text-[#028090]" />
+                    <span>Área do Certificado</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="inline-flex items-center justify-center gap-2 px-6 py-2.5 text-xs font-bold text-white bg-[#0a3641] hover:bg-[#0f4b59] rounded-xl transition-colors cursor-pointer"
+                >
+                  <span>{isStandalone ? 'Voltar ao Portal do Simpósio' : 'Entendi · Fechar'}</span>
+                </button>
               </div>
             </div>
           ) : (

@@ -5907,6 +5907,22 @@ async function runTests() {
       suite18
     );
 
+    // 18.10: Regressão — Fechamento oficial de inscrições (lotação máxima) em configuração e UI
+    const headerSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/Header.tsx'), 'utf-8');
+    const heroSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/Hero.tsx'), 'utf-8');
+    const regModalSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/RegistrationModal.tsx'), 'utf-8');
+    assert(
+      INITIAL_EVENT_CONFIG.isRegistrationOpen === false &&
+        headerSrc.includes('Inscrições Encerradas') &&
+        heroSrc.includes('Inscrições Encerradas · Lotado') &&
+        regModalSrc.includes('!isRegOpen') &&
+        regModalSrc.includes('Vagas Esgotadas · Auditório Lotado') &&
+        appSrc.includes('if (!config.isRegistrationOpen)') &&
+        adminDashSrc.includes('Inscrições Públicas no Portal'),
+      '18.10 Encerramento definitivo das inscrições bloqueia formulário, rotas #inscricao e exibe status Lotado em todo o portal',
+      suite18
+    );
+
     // -----------------------------------------------------------------------
     // 18.6: Protected Files Integrity (SHA-256 bit-a-bit)
     // -----------------------------------------------------------------------

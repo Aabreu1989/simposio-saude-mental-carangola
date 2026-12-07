@@ -10,7 +10,8 @@ import {
   Share2,
   CalendarPlus,
   Play,
-  Pause
+  Pause,
+  Lock
 } from 'lucide-react';
 import { EventConfig } from '../types.ts';
 
@@ -324,38 +325,52 @@ export const Hero: React.FC<HeroProps> = ({
 
           </div>
 
-          {/* Action CTAs - Registration as supreme visual centerpiece */}
+          {/* Action CTAs - Registration status */}
+          {(() => {
+            const isRegOpen = config.isRegistrationOpen !== false;
+            return (
           <div className="pt-3 sm:pt-4 space-y-3">
             <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3">
               
-              {/* PRIMARY HERO ACTION: Inscrição com máxima importância visual */}
+              {/* PRIMARY HERO ACTION: Inscrição Aberta vs Encerrada */}
               <button
                 onClick={onOpenRegister}
-                className="group relative w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 sm:px-8 py-3.5 sm:py-5 text-sm sm:text-base lg:text-lg font-black text-white bg-gradient-to-r from-[#d96522] via-[#ea7a38] to-[#d96522] bg-[length:200%_auto] hover:bg-right active:scale-[0.98] rounded-2xl shadow-xl shadow-[#ea7a38]/30 ring-3 sm:ring-4 ring-[#ea7a38]/30 hover:ring-[#ea7a38]/50 transition-all duration-300 cursor-pointer text-center"
-                aria-label="Fazer inscrição gratuita no 1º Simpósio de Saúde Mental"
+                className={`group relative w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 sm:px-8 py-3.5 sm:py-5 text-sm sm:text-base lg:text-lg font-black text-white rounded-2xl transition-all duration-300 cursor-pointer text-center ${
+                  isRegOpen
+                    ? 'bg-gradient-to-r from-[#d96522] via-[#ea7a38] to-[#d96522] bg-[length:200%_auto] hover:bg-right active:scale-[0.98] shadow-xl shadow-[#ea7a38]/30 ring-3 sm:ring-4 ring-[#ea7a38]/30 hover:ring-[#ea7a38]/50'
+                    : 'bg-slate-700 hover:bg-slate-800 border-2 border-slate-500/40 shadow-lg'
+                }`}
+                aria-label={
+                  isRegOpen
+                    ? 'Fazer inscrição gratuita no 1º Simpósio de Saúde Mental'
+                    : 'Inscrições encerradas por lotação máxima'
+                }
               >
-                {/* Clean indicator dot */}
-                <span className="flex h-2.5 w-2.5 sm:h-3 sm:w-3 relative shrink-0">
-                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 sm:h-3 sm:w-3 bg-white" />
-                </span>
+                {isRegOpen ? (
+                  <span className="flex h-2.5 w-2.5 sm:h-3 sm:w-3 relative shrink-0">
+                    <span className="relative inline-flex rounded-full h-2.5 w-2.5 sm:h-3 sm:w-3 bg-white" />
+                  </span>
+                ) : (
+                  <Lock className="w-4 h-4 sm:w-5 sm:h-5 text-amber-300 shrink-0" />
+                )}
 
                 <span className="tracking-wide uppercase drop-shadow-xs whitespace-normal sm:whitespace-nowrap">
-                  Garantir Inscrição Gratuita
+                  {isRegOpen ? 'Garantir Inscrição Gratuita' : 'Inscrições Encerradas · Lotado'}
                 </span>
 
                 <ArrowRight className="w-4 h-4 sm:w-6 sm:h-6 shrink-0 transition-transform group-hover:translate-x-1" />
               </button>
 
-              {/* SECONDARY ACTION: Divulgar Inscrição (Requisito 5) */}
+              {/* SECONDARY ACTION: Divulgar */}
               {onShare && (
                 <button
                   type="button"
                   onClick={onShare}
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3.5 sm:py-4 text-xs sm:text-base font-bold text-stone-700 bg-white hover:bg-stone-50 active:scale-[0.98] rounded-2xl shadow-sm border-2 border-stone-300 hover:border-[#ea7a38] hover:text-[#0a3641] transition-all cursor-pointer text-center"
-                  title="Compartilhar link de inscrição via WhatsApp, redes e QR Code"
+                  title={isRegOpen ? 'Compartilhar link de inscrição via WhatsApp, redes e QR Code' : 'Compartilhar portal e programação do simpósio'}
                 >
                   <Share2 className="w-4 h-4 sm:w-5 sm:h-5 text-[#ea7a38]" />
-                  <span>Divulgar Inscrição</span>
+                  <span>{isRegOpen ? 'Divulgar Inscrição' : 'Divulgar Programação'}</span>
                 </button>
               )}
 
@@ -372,16 +387,25 @@ export const Hero: React.FC<HeroProps> = ({
 
             {/* Quick trust microcopy for mobile and tablet users */}
             <div className="flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-1 text-[11px] sm:text-xs text-stone-600 font-medium pt-1">
-              <span className="flex items-center gap-1.5 text-emerald-800 font-semibold">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
-                Vagas 100% Gratuitas
-              </span>
+              {isRegOpen ? (
+                <span className="flex items-center gap-1.5 text-emerald-800 font-semibold">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
+                  Vagas 100% Gratuitas
+                </span>
+              ) : (
+                <span className="flex items-center gap-1.5 text-rose-700 font-bold">
+                  <span className="w-2 h-2 rounded-full bg-rose-600 inline-block" />
+                  Inscrições Encerradas (Capacidade Máxima Atingida)
+                </span>
+              )}
               <span className="text-stone-300 hidden sm:inline">·</span>
               <span>Certificado Oficial SUS (8 horas)</span>
               <span className="text-stone-300 hidden sm:inline">·</span>
               <span className="text-[#0a3641]">Credenciamento com QR Code</span>
             </div>
           </div>
+            );
+          })()}
 
         </div>
 

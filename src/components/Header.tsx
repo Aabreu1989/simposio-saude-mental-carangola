@@ -37,6 +37,7 @@ interface HeaderProps {
   isMobileMenuOpen?: boolean;
   setIsMobileMenuOpen?: (open: boolean) => void;
   notifications?: PushNotificationItem[];
+  isRegistrationOpen?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -50,7 +51,8 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenInstallApp,
   isMobileMenuOpen: externalMenuOpen,
   setIsMobileMenuOpen: setExternalMenuOpen,
-  notifications = []
+  notifications = [],
+  isRegistrationOpen = true
 }) => {
   // Support either controlled state from parent or internal state
   const [internalMenuOpen, setInternalMenuOpen] = useState(false);
@@ -191,17 +193,29 @@ export const Header: React.FC<HeaderProps> = ({
                     <span>Painel do Gestor</span>
                   </button>
 
-                  {/* Registration Action: ALWAYS PRESENT ON ALL SCREENS - NEVER REMOVED */}
+                  {/* Registration Action: ALWAYS PRESENT ON ALL SCREENS */}
                   <button
                     type="button"
                     onClick={onOpenRegister}
-                    className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-black text-white bg-gradient-to-r from-[#d96522] via-[#ea7a38] to-[#d96522] hover:brightness-105 active:scale-95 rounded-xl shadow-xs transition-all whitespace-nowrap cursor-pointer shrink-0"
-                    title="Fazer Inscrição Gratuita no Simpósio"
-                    aria-label="Fazer Inscrição Gratuita"
+                    className={`inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-black text-white rounded-xl shadow-xs transition-all whitespace-nowrap cursor-pointer shrink-0 ${
+                      isRegistrationOpen
+                        ? 'bg-gradient-to-r from-[#d96522] via-[#ea7a38] to-[#d96522] hover:brightness-105 active:scale-95'
+                        : 'bg-slate-700 hover:bg-slate-800 border border-slate-500/40'
+                    }`}
+                    title={isRegistrationOpen ? 'Fazer Inscrição Gratuita no Simpósio' : 'Inscrições Encerradas · Vagas Esgotadas'}
+                    aria-label={isRegistrationOpen ? 'Fazer Inscrição Gratuita' : 'Inscrições Encerradas'}
                   >
-                    <UserCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-white shrink-0" />
-                    <span className="hidden sm:inline">Inscrição Gratuita</span>
-                    <span className="sm:hidden font-extrabold">Inscrição</span>
+                    {isRegistrationOpen ? (
+                      <UserCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-white shrink-0" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
+                    )}
+                    <span className="hidden sm:inline">
+                      {isRegistrationOpen ? 'Inscrição Gratuita' : 'Inscrições Encerradas'}
+                    </span>
+                    <span className="sm:hidden font-extrabold">
+                      {isRegistrationOpen ? 'Inscrição' : 'Encerradas'}
+                    </span>
                   </button>
 
                   {/* Notification Bell Button & Popover */}
@@ -574,14 +588,20 @@ export const Header: React.FC<HeaderProps> = ({
                   setMenuOpen(false);
                   onOpenRegister();
                 }}
-                className="w-full py-3.5 px-4 text-xs font-black uppercase tracking-wider text-white bg-gradient-to-r from-[#d96522] via-[#ea7a38] to-[#d96522] rounded-xl flex items-center justify-center gap-2 shadow-md cursor-pointer active:scale-98"
+                className={`w-full py-3.5 px-4 text-xs font-black uppercase tracking-wider text-white rounded-xl flex items-center justify-center gap-2 shadow-md cursor-pointer active:scale-98 ${
+                  isRegistrationOpen
+                    ? 'bg-gradient-to-r from-[#d96522] via-[#ea7a38] to-[#d96522]'
+                    : 'bg-slate-700 hover:bg-slate-800'
+                }`}
               >
-                <UserCheck className="w-4 h-4 text-white" />
-                <span>Fazer Inscrição Gratuita</span>
+                {isRegistrationOpen ? <UserCheck className="w-4 h-4 text-white" /> : <Lock className="w-4 h-4 text-amber-300" />}
+                <span>{isRegistrationOpen ? 'Fazer Inscrição Gratuita' : 'Inscrições Encerradas (Lotado)'}</span>
               </button>
 
               <div className="text-center text-[10px] text-stone-500 font-medium">
-                100% Gratuito · Certificado Oficial SUS de 8 Horas
+                {isRegistrationOpen
+                  ? '100% Gratuito · Certificado Oficial SUS de 8 Horas'
+                  : 'Capacidade Máxima Atingida · Vagas Esgotadas'}
               </div>
             </div>
           </div>
