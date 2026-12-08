@@ -77,7 +77,7 @@ export const INITIAL_EVENT_CONFIG: EventConfig = {
   maxSpots: 200,
   certificateWorkload: 8,
   bannerImage: '/assets/banner-oficial-simposio-saude-mental-carangola.jpg',
-  isRegistrationOpen: true,
+  isRegistrationOpen: false,
   organizer: 'Superintendência de Saúde Mental · Supervisão clínico institucional da RAPS · Secretaria Municipal de Saúde de Carangola',
   googleFormsUrl: '',
   googleSheetsSyncUrl: '',

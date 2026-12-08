@@ -5907,19 +5907,34 @@ async function runTests() {
       suite18
     );
 
-    // 18.10: Regressão — Controle dinâmico de abertura/encerramento de inscrições em configuração e UI
+    // 18.10: Regressão — Pós-Simpósio: inscrições encerradas + CTA Baixar Certificado (PDF A4 Paisagem) + lookup seguro por CPF/código
     const headerSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/Header.tsx'), 'utf-8');
     const heroSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/Hero.tsx'), 'utf-8');
     const regModalSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/RegistrationModal.tsx'), 'utf-8');
+    const certPdfSrc = fs.readFileSync(path.join(process.cwd(), 'src/utils/certificatePdfGenerator.ts'), 'utf-8');
+    const resolveApiSrc = fs.readFileSync(path.join(process.cwd(), 'api/certificate/resolve.ts'), 'utf-8');
     assert(
-      INITIAL_EVENT_CONFIG.isRegistrationOpen === true &&
-        headerSrc.includes('Inscrições Encerradas') &&
-        heroSrc.includes('Inscrições Encerradas · Lotado') &&
+      INITIAL_EVENT_CONFIG.isRegistrationOpen === false &&
+        headerSrc.includes('Baixar Certificado (PDF)') &&
+        headerSrc.includes('isRegistrationOpen ? onOpenRegister : (onOpenCertificate || onOpenRegister)') &&
+        heroSrc.includes('Baixar Certificado (PDF)') &&
+        heroSrc.includes('isRegOpen ? onOpenRegister : (onOpenCertificate || onOpenRegister)') &&
+        appSrc.includes('onOpenCertificate={handleOpenCertificate}') &&
+        appSrc.includes('config.isRegistrationOpen ? handleOpenRegistration : handleOpenCertificate') &&
         regModalSrc.includes('!isRegOpen') &&
-        regModalSrc.includes('Vagas Esgotadas · Auditório Lotado') &&
+        regModalSrc.includes('Simpósio Encerrado · Inscrições Finalizadas') &&
+        regModalSrc.includes('Baixar Certificado (PDF · A4 Paisagem)') &&
         appSrc.includes('if (!config.isRegistrationOpen)') &&
-        adminDashSrc.includes('Inscrições Públicas no Portal'),
-      '18.10 Controle dinâmico de inscrições (abertas no portal com suporte a encerramento imediato pelo gestor)',
+        adminDashSrc.includes('Inscrições Públicas no Portal') &&
+        certModalSrc.includes('/api/certificate/resolve') &&
+        certModalSrc.includes('Baixar Certificado (PDF · A4 Paisagem)') &&
+        certPdfSrc.includes("format: 'a4'") &&
+        certPdfSrc.includes("orientation: 'landscape'") &&
+        resolveApiSrc.includes('res.status(200).json({ found: true, code: bestMatch.code })') &&
+        !resolveApiSrc.includes('mask.fieldPaths=fullName') &&
+        !resolveApiSrc.includes('mask.fieldPaths=email') &&
+        !resolveApiSrc.includes('mask.fieldPaths=phone'),
+      '18.10 Pós-Simpósio: inscrições encerradas, CTA Baixar Certificado (PDF A4 Paisagem) no Header/Hero/Dock e lookup seguro por CPF/código sem PII',
       suite18
     );
 

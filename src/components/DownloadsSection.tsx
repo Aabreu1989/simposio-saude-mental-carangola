@@ -166,7 +166,7 @@ export const DownloadsSection: React.FC<DownloadsSectionProps> = ({
               </div>
               <div className="text-[11px] text-stone-500 leading-tight mt-0.5">
                 {certificateAvailable
-                  ? 'Válido com código de autenticidade'
+                  ? 'Modelo PDF A4 Paisagem · Credenciados'
                   : `Liberado em ${CERTIFICATE_RELEASE_LABEL}`}
               </div>
             </div>
@@ -176,7 +176,7 @@ export const DownloadsSection: React.FC<DownloadsSectionProps> = ({
                 onClick={onOpenCertificate}
                 className="px-3.5 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 rounded-xl transition-all cursor-pointer shadow-xs shrink-0 active:scale-95"
               >
-                Baixar Certificado
+                Baixar Certificado (PDF)
               </button>
             ) : (
               <button

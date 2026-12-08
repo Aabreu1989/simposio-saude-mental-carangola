@@ -193,28 +193,28 @@ export const Header: React.FC<HeaderProps> = ({
                     <span>Painel do Gestor</span>
                   </button>
 
-                  {/* Registration Action: ALWAYS PRESENT ON ALL SCREENS */}
+                  {/* Primary Header Action: Inscrição Aberta vs Baixar Certificado (PDF) */}
                   <button
                     type="button"
-                    onClick={onOpenRegister}
+                    onClick={isRegistrationOpen ? onOpenRegister : (onOpenCertificate || onOpenRegister)}
                     className={`inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-black text-white rounded-xl shadow-xs transition-all whitespace-nowrap cursor-pointer shrink-0 ${
                       isRegistrationOpen
                         ? 'bg-gradient-to-r from-[#d96522] via-[#ea7a38] to-[#d96522] hover:brightness-105 active:scale-95'
-                        : 'bg-slate-700 hover:bg-slate-800 border border-slate-500/40'
+                        : 'bg-gradient-to-r from-[#0a3641] via-[#028090] to-[#0a3641] hover:brightness-110 active:scale-95 border border-[#ea7a38]/40'
                     }`}
-                    title={isRegistrationOpen ? 'Fazer Inscrição Gratuita no Simpósio' : 'Inscrições Encerradas · Vagas Esgotadas'}
-                    aria-label={isRegistrationOpen ? 'Fazer Inscrição Gratuita' : 'Inscrições Encerradas'}
+                    title={isRegistrationOpen ? 'Fazer Inscrição Gratuita no Simpósio' : 'Baixar Certificado Oficial em PDF (Folha A4 Paisagem)'}
+                    aria-label={isRegistrationOpen ? 'Fazer Inscrição Gratuita' : 'Baixar Certificado em PDF'}
                   >
                     {isRegistrationOpen ? (
                       <UserCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-white shrink-0" />
                     ) : (
-                      <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" />
+                      <Award className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#ea7a38] shrink-0" />
                     )}
                     <span className="hidden sm:inline">
-                      {isRegistrationOpen ? 'Inscrição Gratuita' : 'Inscrições Encerradas'}
+                      {isRegistrationOpen ? 'Inscrição Gratuita' : 'Baixar Certificado (PDF)'}
                     </span>
                     <span className="sm:hidden font-extrabold">
-                      {isRegistrationOpen ? 'Inscrição' : 'Encerradas'}
+                      {isRegistrationOpen ? 'Inscrição' : 'Certificado'}
                     </span>
                   </button>
 
@@ -586,22 +586,28 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  onOpenRegister();
+                  if (isRegistrationOpen) {
+                    onOpenRegister();
+                  } else if (onOpenCertificate) {
+                    onOpenCertificate();
+                  } else {
+                    onOpenRegister();
+                  }
                 }}
                 className={`w-full py-3.5 px-4 text-xs font-black uppercase tracking-wider text-white rounded-xl flex items-center justify-center gap-2 shadow-md cursor-pointer active:scale-98 ${
                   isRegistrationOpen
                     ? 'bg-gradient-to-r from-[#d96522] via-[#ea7a38] to-[#d96522]'
-                    : 'bg-slate-700 hover:bg-slate-800'
+                    : 'bg-gradient-to-r from-[#0a3641] via-[#028090] to-[#0a3641] hover:brightness-110'
                 }`}
               >
-                {isRegistrationOpen ? <UserCheck className="w-4 h-4 text-white" /> : <Lock className="w-4 h-4 text-amber-300" />}
-                <span>{isRegistrationOpen ? 'Fazer Inscrição Gratuita' : 'Inscrições Encerradas (Lotado)'}</span>
+                {isRegistrationOpen ? <UserCheck className="w-4 h-4 text-white" /> : <Award className="w-4 h-4 text-[#ea7a38]" />}
+                <span>{isRegistrationOpen ? 'Fazer Inscrição Gratuita' : 'Baixar Certificado (PDF)'}</span>
               </button>
 
               <div className="text-center text-[10px] text-stone-500 font-medium">
                 {isRegistrationOpen
                   ? '100% Gratuito · Certificado Oficial SUS de 8 Horas'
-                  : 'Capacidade Máxima Atingida · Vagas Esgotadas'}
+                  : 'Simpósio Encerrado · Certificado A4 Paisagem (Credenciados)'}
               </div>
             </div>
           </div>

@@ -57,12 +57,19 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
   const [downloaded, setDownloaded] = useState(false);
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);
   const [actionStatus, setActionStatus] = useState<string>('');
+  const [lookupError, setLookupError] = useState<string | null>(null);
 
-  const buildRemoteAttendeeFromPermission = (perm: CertificatePermissionRecord): Registration => ({
+  const buildRemoteAttendeeFromPermission = (
+    perm: CertificatePermissionRecord,
+    verifiedCpfDigits?: string
+  ): Registration => ({
     id: perm.registrationId || `remote-${perm.code}`,
     code: perm.code,
     fullName: perm.participantName || `Participante ${perm.code}`,
-    cpf: 'VALIDADO',
+    cpf:
+      verifiedCpfDigits && verifiedCpfDigits.length === 11 && !/^(\d)\1{10}$/.test(verifiedCpfDigits)
+        ? verifiedCpfDigits
+        : 'VALIDADO',
     email: '',
     phone: '',
     city: perm.city || 'Carangola',
@@ -90,14 +97,42 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
     return /^[a-zA-Z0-9_-]{3,32}$/.test(stripped) ? stripped.toUpperCase() : '';
   };
 
+  const resolveCodeByCpfOnServer = async (
+    cpfDigits: string
+  ): Promise<{ code: string | null; rateLimited?: boolean }> => {
+    const resp = await fetch('/api/certificate/resolve', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cpf: cpfDigits })
+    });
+    if (resp.status === 429) {
+      return { code: null, rateLimited: true };
+    }
+    if (!resp.ok) {
+      return { code: null };
+    }
+    const data = (await resp.json()) as { found?: boolean; code?: string };
+    if (data.found && typeof data.code === 'string' && data.code.trim()) {
+      return { code: data.code.trim().toUpperCase() };
+    }
+    return { code: null };
+  };
+
   const performLookup = async (rawQuery: string) => {
     const trimmed = rawQuery.trim();
     if (!trimmed) return;
     setSearched(true);
     setLivePermission(null);
+    setLookupError(null);
     const cleanQuery = trimmed.replace(/\D/g, '');
     const cleanSearchStr = trimmed.toLowerCase();
-    const extractedCode = extractParticipantCode(trimmed);
+    const isExplicitCarCode = /CAR[\s\-_]*SM/i.test(trimmed);
+    const isCpfInput =
+      !isExplicitCarCode &&
+      cleanQuery.length === 11 &&
+      !/^(\d)\1{10}$/.test(cleanQuery) &&
+      /^[\d.\-\s]+$/.test(trimmed);
+    const extractedCode = isCpfInput ? '' : extractParticipantCode(trimmed);
     const looksLikeParticipantCode = extractedCode.length >= 3;
 
     if (allowManagerAccess) {
@@ -115,6 +150,34 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
         setFoundAttendee(localAttendee);
         return;
       }
+    }
+
+    // Busca pública segura por CPF (resolve apenas o código no servidor) → consulta autoritativa em /certificate_permissions/{code}
+    if (isCpfInput) {
+      setIsCheckingDbPermission(true);
+      try {
+        const resolved = await resolveCodeByCpfOnServer(cleanQuery);
+        if (resolved.rateLimited) {
+          setLookupError('Muitas consultas seguidas. Aguarde alguns minutos e tente novamente.');
+          setFoundAttendee(null);
+          return;
+        }
+        if (resolved.code) {
+          const perm = await fetchCertificatePermissionByCode(resolved.code);
+          if (perm) {
+            setLivePermission(perm);
+            setFoundAttendee(buildRemoteAttendeeFromPermission(perm, cleanQuery));
+            return;
+          }
+        }
+      } catch {
+        setLookupError('Não foi possível consultar pelo CPF agora. Tente novamente ou informe seu Nº de Participante (CAR-SM-...).');
+      } finally {
+        setIsCheckingDbPermission(false);
+      }
+
+      setFoundAttendee(null);
+      return;
     }
 
     // Busca pública autoritativa por Nº de Participante (código CAR-SM-...) no Firestore
@@ -379,8 +442,8 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder={
                       allowManagerAccess
-                        ? 'Digite o Nº de Participante (ex: CAR-SM-...), CPF ou Nome'
-                        : 'Digite seu Nº de Participante (ex: CAR-SM-XXXXXXXX)'
+                        ? 'Digite o CPF, Nº de Participante (ex: CAR-SM-...) ou Nome'
+                        : 'Digite seu CPF (ex: 000.000.000-00) ou Nº de Participante (ex: CAR-SM-...)'
                     }
                     className="w-full pl-9 pr-4 py-2.5 text-xs sm:text-sm bg-stone-50 border border-stone-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0a3641] focus:bg-white transition-all"
                   />
@@ -418,16 +481,18 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
           </div>
 
           {/* Not Found Screen (no-print) */}
-          {searched && !foundAttendee && (
+          {searched && !foundAttendee && !isCheckingDbPermission && (
             <div className="no-print p-8 text-center bg-white rounded-2xl border border-dashed border-stone-300 space-y-3 mb-6">
               <ShieldAlert className="w-10 h-10 text-amber-600 mx-auto" />
               <h4 className="text-base font-bold text-stone-800">
-                Nenhum certificado localizado para "{query}"
+                {lookupError ? 'Não foi possível concluir a consulta' : `Nenhum certificado localizado para "${query}"`}
               </h4>
               <p className="text-xs text-stone-600 max-w-md mx-auto leading-relaxed">
-                {allowManagerAccess
-                  ? 'Verifique se o Nº de Participante, CPF ou Nome foram informados corretamente.'
-                  : 'Verifique se o seu Nº de Participante (ex: CAR-SM-..., enviado no comprovante e e-mail de confirmação) foi digitado corretamente.'}
+                {lookupError
+                  ? lookupError
+                  : allowManagerAccess
+                    ? 'Verifique se o Nº de Participante, CPF ou Nome foram informados corretamente.'
+                    : 'Verifique se o seu CPF (11 dígitos) ou Nº de Participante (ex: CAR-SM-..., enviado no comprovante e e-mail de confirmação) foi digitado corretamente.'}
               </p>
             </div>
           )}
@@ -520,37 +585,37 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
                   <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                     <button
                       type="button"
-                      onClick={handlePrint}
-                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-extrabold text-white bg-gradient-to-r from-[#0a3641] via-[#028090] to-[#0a3641] hover:brightness-110 active:scale-[0.98] rounded-xl shadow-md transition-all cursor-pointer text-center"
-                      title="Imprimir ou salvar em PDF em alta resolução"
-                    >
-                      <Printer className="w-4 h-4 text-[#ea7a38]" />
-                      <span>Imprimir / Salvar PDF Oficial</span>
-                    </button>
-
-                    <button
-                      type="button"
                       onClick={handleDownload}
                       disabled={isGeneratingPdf}
-                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-extrabold text-[#0a3641] bg-white hover:bg-stone-50 border border-stone-300 rounded-xl shadow-xs transition-all cursor-pointer text-center disabled:opacity-60"
-                      title="Baixar layout atual do certificado diretamente em arquivo PDF"
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-extrabold text-white bg-gradient-to-r from-[#0a3641] via-[#028090] to-[#0a3641] hover:brightness-110 active:scale-[0.98] rounded-xl shadow-md transition-all cursor-pointer text-center disabled:opacity-60"
+                      title="Baixar certificado diretamente em arquivo PDF (Folha A4 Paisagem)"
                     >
                       {isGeneratingPdf ? (
                         <>
                           <Loader2 className="w-4 h-4 text-[#ea7a38] animate-spin" />
-                          <span>Gerando PDF...</span>
+                          <span>Gerando PDF A4...</span>
                         </>
                       ) : downloaded ? (
                         <>
-                          <Check className="w-4 h-4 text-emerald-600" />
+                          <Check className="w-4 h-4 text-emerald-300" />
                           <span>PDF Baixado!</span>
                         </>
                       ) : (
                         <>
                           <Download className="w-4 h-4 text-[#ea7a38]" />
-                          <span>Baixar Certificado (PDF)</span>
+                          <span>Baixar Certificado (PDF · A4 Paisagem)</span>
                         </>
                       )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handlePrint}
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-extrabold text-[#0a3641] bg-white hover:bg-stone-50 border border-stone-300 rounded-xl shadow-xs transition-all cursor-pointer text-center"
+                      title="Abrir janela de impressão em folha A4 paisagem"
+                    >
+                      <Printer className="w-4 h-4 text-[#028090]" />
+                      <span>Imprimir (A4 Paisagem)</span>
                     </button>
                   </div>
                 </div>

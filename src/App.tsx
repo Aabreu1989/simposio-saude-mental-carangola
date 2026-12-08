@@ -15,7 +15,7 @@ import {
   CertificateDownloadRecord,
   SpeakerProfile
 } from './types.ts';
-import { UserCheck, Sparkles, Home, Calendar, FileDown, Menu, MessageSquare, Lock } from 'lucide-react';
+import { UserCheck, Sparkles, Home, Calendar, FileDown, Menu, MessageSquare, Lock, Award } from 'lucide-react';
 import { THEMATIC_AXES, INITIAL_SCHEDULE, INITIAL_EVENT_CONFIG, SPEAKERS_PROFILES, INITIAL_MATERIALS } from './data/initialData.ts';
 import {
   loadStoredData,
@@ -1118,7 +1118,7 @@ export default function App() {
       return {
         status: 'error',
         registration: safeNewReg,
-        error: 'As inscrições para o Simpósio estão encerradas (todas as vagas foram preenchidas).'
+        error: 'As inscrições para o Simpósio estão encerradas (evento finalizado).'
       };
     }
 
@@ -1903,6 +1903,7 @@ export default function App() {
             config={config}
             totalRegistered={registrations.length + offlineQueue.length}
             onOpenRegister={handleOpenRegistration}
+            onOpenCertificate={handleOpenCertificate}
             onShare={() => setIsShareOpen(true)}
             onOpenCalendar={() => setIsCalendarOpen(true)}
           />
@@ -1988,26 +1989,26 @@ export default function App() {
                 <span className="text-[10px] font-bold tracking-tight mt-0.5">Programa</span>
               </button>
 
-              {/* Inscrição / Encerrado (Center Elevated Action) */}
+              {/* Inscrição / Baixar Certificado (Center Elevated Action) */}
               <div className="flex justify-center -mt-4">
                 <button
                   type="button"
-                  onClick={handleOpenRegistration}
+                  onClick={config.isRegistrationOpen ? handleOpenRegistration : handleOpenCertificate}
                   className={`w-14 h-14 rounded-full text-white flex flex-col items-center justify-center shadow-lg active:scale-90 border-2 border-white transition-all cursor-pointer ${
                     config.isRegistrationOpen
                       ? 'bg-gradient-to-tr from-[#d96522] via-[#ea7a38] to-[#f28e52] shadow-[#ea7a38]/40 hover:brightness-105'
-                      : 'bg-slate-700 shadow-slate-700/30 hover:bg-slate-800'
+                      : 'bg-gradient-to-tr from-[#0a3641] via-[#028090] to-[#0a3641] shadow-[#028090]/40 hover:brightness-110'
                   }`}
-                  aria-label={config.isRegistrationOpen ? 'Fazer Inscrição Gratuita' : 'Inscrições Encerradas'}
-                  title={config.isRegistrationOpen ? 'Fazer Inscrição Gratuita' : 'Inscrições Encerradas · Lotado'}
+                  aria-label={config.isRegistrationOpen ? 'Fazer Inscrição Gratuita' : 'Baixar Certificado em PDF'}
+                  title={config.isRegistrationOpen ? 'Fazer Inscrição Gratuita' : 'Baixar Certificado (PDF · A4 Paisagem)'}
                 >
                   {config.isRegistrationOpen ? (
                     <UserCheck className="w-4.5 h-4.5 text-white" />
                   ) : (
-                    <Lock className="w-4 h-4 text-amber-300" />
+                    <Award className="w-4.5 h-4.5 text-[#ea7a38]" />
                   )}
                   <span className="text-[7px] font-black uppercase tracking-tight leading-none mt-0.5">
-                    {config.isRegistrationOpen ? 'INSCREVER' : 'LOTADO'}
+                    {config.isRegistrationOpen ? 'INSCREVER' : 'CERTIF.'}
                   </span>
                 </button>
               </div>

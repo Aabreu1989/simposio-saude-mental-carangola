@@ -488,7 +488,7 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
             <p className="text-[11px] sm:text-xs text-stone-300 mt-0.5">
               {isRegOpen
                 ? 'Inscrição Gratuita · Certificado Oficial SUS (8 Horas)'
-                : 'Inscrições Encerradas · Lotação Máxima Atingida'}
+                : 'Simpósio Encerrado · Emissão de Certificados Liberada'}
             </p>
           </div>
         </div>
@@ -734,28 +734,28 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
               </div>
             </div>
           ) : !isRegOpen ? (
-            /* Registrations Closed State — Never allows new submission when full */
+            /* Registrations Closed State — Never allows new submission once closed */
             <div className="py-6 sm:py-8 px-2 sm:px-4 text-center space-y-5">
-              <div className="w-16 h-16 rounded-2xl bg-rose-50 border-2 border-rose-200 text-rose-700 flex items-center justify-center mx-auto shadow-xs">
-                <Lock className="w-8 h-8" />
+              <div className="w-16 h-16 rounded-2xl bg-[#e2f0f2] border-2 border-[#028090]/30 text-[#0a3641] flex items-center justify-center mx-auto shadow-xs">
+                <Lock className="w-8 h-8 text-[#028090]" />
               </div>
 
               <div className="space-y-2 max-w-md mx-auto">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-100 text-rose-800 text-[11px] font-black uppercase tracking-wider">
-                  Vagas Esgotadas · Auditório Lotado
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-900 text-[11px] font-black uppercase tracking-wider">
+                  Simpósio Encerrado · Inscrições Finalizadas
                 </span>
                 <h3 className="text-xl sm:text-2xl font-black text-[#0a3641] leading-snug">
                   Inscrições Encerradas
                 </h3>
                 <p className="text-xs sm:text-sm text-stone-600 leading-relaxed">
-                  Todas as vagas para o <strong>{config.editionTitle} {config.regionTitle}</strong> já foram preenchidas e não é possível realizar novas inscrições pela plataforma.
+                  O <strong>{config.editionTitle} {config.regionTitle}</strong> foi encerrado e novas inscrições pela plataforma estão fechadas.
                 </p>
               </div>
 
-              <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200/90 text-xs text-stone-700 max-w-md mx-auto space-y-1.5 text-left">
-                <div className="font-bold text-[#0a3641]">Já fez sua inscrição antes do encerramento?</div>
-                <p className="text-stone-600 leading-relaxed">
-                  Sua vaga continua garantida. No credenciamento ({config.eventDate}, às 07h30, na {config.locationName}), basta informar seu nome completo ou CPF à equipe de acolhimento.
+              <div className="p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200 text-xs text-emerald-950 max-w-md mx-auto space-y-1.5 text-left">
+                <div className="font-bold text-[#0a3641]">Participou e foi credenciado(a) no Simpósio?</div>
+                <p className="text-stone-700 leading-relaxed">
+                  Seu <strong>Certificado Oficial SUS (8 horas · folha A4 paisagem em PDF)</strong> já está disponível para download usando seu <strong>CPF</strong> ou <strong>Nº de Participante</strong>.
                 </p>
               </div>
 
@@ -767,18 +767,18 @@ export const RegistrationModal: React.FC<RegistrationModalProps> = ({
                       onClose();
                       onOpenCertificate();
                     }}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-bold text-[#0a3641] bg-[#e2f0f2] hover:bg-[#cde5e9] rounded-xl transition-colors cursor-pointer"
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3 text-xs sm:text-sm font-black text-white bg-gradient-to-r from-[#0a3641] via-[#028090] to-[#0a3641] hover:brightness-110 rounded-xl shadow-md transition-all cursor-pointer"
                   >
-                    <CheckCircle2 className="w-4 h-4 text-[#028090]" />
-                    <span>Área do Certificado</span>
+                    <CheckCircle2 className="w-4 h-4 text-[#ea7a38]" />
+                    <span>Baixar Certificado (PDF · A4 Paisagem)</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={onClose}
-                  className="inline-flex items-center justify-center gap-2 px-6 py-2.5 text-xs font-bold text-white bg-[#0a3641] hover:bg-[#0f4b59] rounded-xl transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3 text-xs font-bold text-[#0a3641] bg-stone-100 hover:bg-stone-200 border border-stone-200 rounded-xl transition-colors cursor-pointer"
                 >
-                  <span>{isStandalone ? 'Voltar ao Portal do Simpósio' : 'Entendi · Fechar'}</span>
+                  <span>{isStandalone ? 'Voltar ao Portal do Simpósio' : 'Fechar'}</span>
                 </button>
               </div>
             </div>
