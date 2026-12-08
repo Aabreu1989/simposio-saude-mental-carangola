@@ -5907,19 +5907,19 @@ async function runTests() {
       suite18
     );
 
-    // 18.10: Regressão — Fechamento oficial de inscrições (lotação máxima) em configuração e UI
+    // 18.10: Regressão — Controle dinâmico de abertura/encerramento de inscrições em configuração e UI
     const headerSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/Header.tsx'), 'utf-8');
     const heroSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/Hero.tsx'), 'utf-8');
     const regModalSrc = fs.readFileSync(path.join(process.cwd(), 'src/components/RegistrationModal.tsx'), 'utf-8');
     assert(
-      INITIAL_EVENT_CONFIG.isRegistrationOpen === false &&
+      INITIAL_EVENT_CONFIG.isRegistrationOpen === true &&
         headerSrc.includes('Inscrições Encerradas') &&
         heroSrc.includes('Inscrições Encerradas · Lotado') &&
         regModalSrc.includes('!isRegOpen') &&
         regModalSrc.includes('Vagas Esgotadas · Auditório Lotado') &&
         appSrc.includes('if (!config.isRegistrationOpen)') &&
         adminDashSrc.includes('Inscrições Públicas no Portal'),
-      '18.10 Encerramento definitivo das inscrições bloqueia formulário, rotas #inscricao e exibe status Lotado em todo o portal',
+      '18.10 Controle dinâmico de inscrições (abertas no portal com suporte a encerramento imediato pelo gestor)',
       suite18
     );
 
