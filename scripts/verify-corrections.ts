@@ -5938,6 +5938,54 @@ async function runTests() {
       suite18
     );
 
+    // 18.11: Regressão — PDF A4 Paisagem direto via html2canvas + jsPDF em iframe isolado (imune ao oklch do Tailwind v4)
+    const { jsPDF: JsPdfCtor } = await import('jspdf');
+    const probePdf = new JsPdfCtor({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true });
+    const probeW = probePdf.internal.pageSize.getWidth();
+    const probeH = probePdf.internal.pageSize.getHeight();
+    const probeBytes = probePdf.output();
+    const mediaBoxMatch = probeBytes.match(/\/MediaBox\s*\[\s*0\s+0\s+([0-9.]+)\s+([0-9.]+)\s*\]/);
+    const mbWidth = mediaBoxMatch ? Number(mediaBoxMatch[1]) : 0;
+    const mbHeight = mediaBoxMatch ? Number(mediaBoxMatch[2]) : 0;
+    const embedCertHtml = generateCertificateHTML(
+      {
+        id: 'reg-pdf-landscape',
+        code: 'CAR-SM-A4LAND',
+        fullName: 'Participante A4 Paisagem',
+        cpf: '12345678901',
+        email: 'a4@carangola.mg.gov.br',
+        phone: '(32) 99999-0000',
+        city: 'Carangola',
+        institution: 'RAPS',
+        professionalRole: 'Enfermeira',
+        axisInterest: 'Eixo 1',
+        status: 'presente',
+        registeredAt: '2026-12-01T10:00:00.000Z',
+        checkedInAt: '2026-12-08T08:00:00.000Z',
+        certificateIssued: true
+      },
+      INITIAL_EVENT_CONFIG,
+      { embedForPdfCapture: true }
+    );
+    assert(
+      !certPdfSrc.includes("import('html2pdf.js')") &&
+        certPdfSrc.includes("import('html2canvas')") &&
+        certPdfSrc.includes("import('jspdf')") &&
+        certPdfSrc.includes("pdf.addImage(imgData, 'JPEG', 0, 0, 297, 210") &&
+        !embedCertHtml.includes('display:grid') &&
+        embedCertHtml.includes('background-size:cover') &&
+        probePdf.getNumberOfPages() === 1 &&
+        probeW > 296 &&
+        probeW < 298 &&
+        probeH > 209 &&
+        probeH < 211 &&
+        mbWidth > mbHeight &&
+        mbWidth > 840 &&
+        mbHeight > 594,
+      '18.11 PDF do certificado usa html2canvas + jsPDF direto em iframe isolado sem oklch e gera página única ISO A4 Paisagem (297x210mm / MediaBox 841.89x595.28)',
+      suite18
+    );
+
     // -----------------------------------------------------------------------
     // 18.6: Protected Files Integrity (SHA-256 bit-a-bit)
     // -----------------------------------------------------------------------

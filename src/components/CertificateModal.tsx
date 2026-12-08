@@ -319,13 +319,13 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
         onRecordDownload?.(foundAttendee, 'pdf');
       }
       setDownloaded(true);
-      setActionStatus(`Certificado PDF (${filename}) exportado com sucesso!`);
+      setActionStatus(`Certificado PDF A4 Paisagem (${filename}) baixado com sucesso!`);
       setTimeout(() => {
         setDownloaded(false);
         setActionStatus('');
       }, 5000);
     } catch (err) {
-      console.warn('exportCertificateToRealPdf falhou, abrindo janela oficial de impressão/PDF:', err);
+      console.error('exportCertificateToRealPdf falhou, abrindo janela oficial de impressão/PDF:', err);
       const opened = openCertificatePrintWindow(foundAttendee, config);
       if (!opened) {
         downloadCertificateHTML(foundAttendee, config);
@@ -333,12 +333,10 @@ export const CertificateModal: React.FC<CertificateModalProps> = ({
       if (canRecordDownloadNow) {
         onRecordDownload?.(foundAttendee, 'pdf');
       }
-      setDownloaded(true);
-      setActionStatus('Janela oficial de impressão/PDF aberta com sucesso!');
+      setActionStatus('Janela de impressão A4 Paisagem aberta — selecione "Salvar como PDF" na orientação Paisagem.');
       setTimeout(() => {
-        setDownloaded(false);
         setActionStatus('');
-      }, 4500);
+      }, 6000);
     } finally {
       setIsGeneratingPdf(false);
     }

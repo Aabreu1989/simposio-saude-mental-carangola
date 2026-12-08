@@ -116,6 +116,7 @@ export const generateCertificateHTML = (
   <title>Certificado Oficial - ${escapeHtml(attendee.fullName)} - ${escapeHtml(attendee.code)}</title>
   <style>
     @page {
+      size: 297mm 210mm;
       size: A4 landscape !important;
       margin: 0 !important;
     }
@@ -216,11 +217,17 @@ export const generateCertificateHTML = (
   </div>
 
   <div id="cert-sheet-capture" class="certificate-sheet">
-    ${isRapsWaves ? `<img src="${escapeHtml(origin)}/assets/certificado-fundo-aquarela-carangola.jpg" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:0;" />` : ''}
+    ${
+      isRapsWaves
+        ? embedMode
+          ? `<div style="position:absolute;top:0;right:0;bottom:0;left:0;width:1122px;height:794px;background-image:url('${escapeHtml(origin)}/assets/certificado-fundo-aquarela-carangola.jpg');background-size:cover;background-position:center;background-repeat:no-repeat;pointer-events:none;z-index:0;"></div>`
+          : `<img src="${escapeHtml(origin)}/assets/certificado-fundo-aquarela-carangola.jpg" alt="" style="position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;object-fit:cover;pointer-events:none;z-index:0;" />`
+        : ''
+    }
 
     ${isClassic ? `
-      <div style="position:absolute;inset:14px;border:2px solid ${accentColor};border-radius:8px;pointer-events:none;z-index:0;"></div>
-      <div style="position:absolute;inset:20px;border:1px solid ${primaryColor};opacity:0.25;border-radius:6px;pointer-events:none;z-index:0;"></div>
+      <div style="position:absolute;top:14px;right:14px;bottom:14px;left:14px;border:2px solid ${accentColor};border-radius:8px;pointer-events:none;z-index:0;"></div>
+      <div style="position:absolute;top:20px;right:20px;bottom:20px;left:20px;border:1px solid ${primaryColor};opacity:0.25;border-radius:6px;pointer-events:none;z-index:0;"></div>
     ` : ''}
 
     ${isModernClean ? `
@@ -229,11 +236,11 @@ export const generateCertificateHTML = (
     ` : ''}
 
     ${isRapsWaves && design.borderStyle !== 'minimal' ? `
-      <div style="position:absolute;inset:12px;border:${design.borderStyle === 'double' ? `2px solid ${accentColor}` : `1px solid ${primaryColor}`};opacity:${design.borderStyle === 'double' ? '0.55' : '0.22'};border-radius:10px;pointer-events:none;z-index:1;"></div>
+      <div style="position:absolute;top:12px;right:12px;bottom:12px;left:12px;border:${design.borderStyle === 'double' ? `2px solid ${accentColor}` : `1px solid ${primaryColor}`};opacity:${design.borderStyle === 'double' ? '0.55' : '0.22'};border-radius:10px;pointer-events:none;z-index:1;"></div>
     ` : ''}
 
     ${design.showWatermark ? `
-      <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:1;opacity:0.035;">
+      <div style="position:absolute;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:1;opacity:0.035;">
         <span style="font-size:170px;font-weight:900;letter-spacing:0.18em;text-transform:uppercase;color:${primaryColor};">${escapeHtml(design.watermarkText || 'SUS')}</span>
       </div>
     ` : ''}
@@ -259,7 +266,7 @@ export const generateCertificateHTML = (
       <div style="padding-right:${isRapsWaves ? '260px' : '0px'};">
         <div style="display:flex;align-items:center;gap:14px;">
           <div style="width:94px;height:94px;border-radius:50%;background-color:#ffffff;border:1.5px solid rgba(14,123,134,0.28);box-shadow:0 3px 10px rgba(8,53,67,0.09);padding:0;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;">
-            <img src="${escapeHtml(origin)}/assets/logo-sus-oficial.jpg" alt="SUS - Sistema Único de Saúde" style="width:100%;height:100%;object-fit:cover;transform:scale(1.04);display:block;" />
+            <img src="${escapeHtml(origin)}/assets/logo-sus-oficial.jpg" alt="SUS - Sistema Único de Saúde" style="width:94px;height:94px;border-radius:50%;object-fit:cover;display:block;" />
           </div>
 
           <div style="flex:1;min-width:0;">
@@ -325,14 +332,16 @@ export const generateCertificateHTML = (
         </div>
       </div>
 
-      <!-- 3. Eixos Temáticos (Centered cleanly on open canvas) -->
+      <!-- 3. Eixos Temáticos (Centered cleanly on open canvas — Flex layout 100% compatible with html2canvas) -->
       ${design.showThematicAxes ? `
         <div style="width:100%;max-width:880px;margin:12px auto 0 auto;">
-          <div style="position:relative;background-color:rgba(255,255,255,0.90);border:1px solid #d9d1c3;border-radius:14px;padding:17px 22px 12px 22px;">
-            <div style="position:absolute;top:-11px;left:50%;transform:translateX(-50%);background-color:#084955;color:#ffffff;font-size:11px;font-weight:800;letter-spacing:0.07em;text-transform:uppercase;padding:3px 16px;border-radius:999px;white-space:nowrap;">Eixos Temáticos</div>
-            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;align-items:center;">
-              <div style="display:flex;align-items:center;justify-content:center;gap:9px;">
-                <div style="width:34px;height:34px;border-radius:50%;background-color:#e2f3f4;border:1px solid #b5e1e4;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+          <div style="position:relative;background-color:rgba(255,255,255,0.92);border:1px solid #d9d1c3;border-radius:14px;padding:18px 20px 12px 20px;">
+            <div style="position:absolute;top:-11px;left:0;right:0;text-align:center;">
+              <span style="display:inline-block;background-color:#084955;color:#ffffff;font-size:11px;font-weight:800;letter-spacing:0.07em;text-transform:uppercase;padding:3px 16px;border-radius:999px;white-space:nowrap;">Eixos Temáticos</span>
+            </div>
+            <div style="display:flex;flex-direction:row;align-items:center;justify-content:space-between;">
+              <div style="flex:1 1 33.33%;display:flex;align-items:center;justify-content:center;padding:0 6px;">
+                <div style="width:34px;height:34px;border-radius:50%;background-color:#e2f3f4;border:1px solid #b5e1e4;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-right:9px;">
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#084955" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="4" rx="1"/><rect x="3" y="16" width="6" height="4" rx="1"/><rect x="15" y="16" width="6" height="4" rx="1"/><path d="M12 7v4M6 16v-3a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3"/></svg>
                 </div>
                 <div style="border-left:1.5px solid #cbd5e1;padding-left:9px;line-height:1.2;">
@@ -340,8 +349,8 @@ export const generateCertificateHTML = (
                   <div style="font-size:12.5px;font-weight:800;color:${primaryColor};">Fluxograma da RAPS</div>
                 </div>
               </div>
-              <div style="display:flex;align-items:center;justify-content:center;gap:9px;">
-                <div style="width:34px;height:34px;border-radius:50%;background-color:#fdebd9;border:1px solid #f7cfa6;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+              <div style="flex:1 1 33.33%;display:flex;align-items:center;justify-content:center;padding:0 6px;">
+                <div style="width:34px;height:34px;border-radius:50%;background-color:#fdebd9;border:1px solid #f7cfa6;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-right:9px;">
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#b45309" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V7l7-4 7 4v14M12 9v6M9 12h6"/></svg>
                 </div>
                 <div style="border-left:1.5px solid #cbd5e1;padding-left:9px;line-height:1.2;">
@@ -349,8 +358,8 @@ export const generateCertificateHTML = (
                   <div style="font-size:12.5px;font-weight:800;color:${primaryColor};">Hospital Geral &amp; Leitos</div>
                 </div>
               </div>
-              <div style="display:flex;align-items:center;justify-content:center;gap:9px;">
-                <div style="width:34px;height:34px;border-radius:50%;background-color:#ede8f5;border:1px solid #d5c8eb;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+              <div style="flex:1 1 33.33%;display:flex;align-items:center;justify-content:center;padding:0 6px;">
+                <div style="width:34px;height:34px;border-radius:50%;background-color:#ede8f5;border:1px solid #d5c8eb;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-right:9px;">
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#4c3575" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 7h14M6 7l-2.5 6a3 3 0 0 0 5 0L6 7zM18 7l-2.5 6a3 3 0 0 0 5 0L18 7zM8 21h8"/></svg>
                 </div>
                 <div style="border-left:1.5px solid #cbd5e1;padding-left:9px;line-height:1.2;">
@@ -372,7 +381,7 @@ export const generateCertificateHTML = (
             <div style="height:58px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:0px;position:relative;z-index:2;">
               ${
                 signer.src
-                  ? `<img src="${escapeHtml(signer.src)}" alt="Assinatura ${idx + 1}" style="max-height:${signer.src.includes('assinatura-camila-lima') ? '64px' : '58px'};max-width:215px;object-fit:contain;display:block;mix-blend-mode:multiply;margin-bottom:${signer.src.includes('assinatura-gisella-consensa') ? '-13px' : signer.src.includes('assinatura-camila-lima') ? '-20px' : '-1px'};" />`
+                  ? `<img src="${escapeHtml(signer.src)}" alt="Assinatura ${idx + 1}" style="width:auto;height:auto;max-height:${signer.src.includes('assinatura-camila-lima') ? '64px' : '58px'};max-width:215px;display:block;${embedMode ? '' : 'mix-blend-mode:multiply;'}margin-bottom:${signer.src.includes('assinatura-gisella-consensa') ? '-13px' : signer.src.includes('assinatura-camila-lima') ? '-20px' : '-1px'};" />`
                   : ''
               }
             </div>
@@ -390,9 +399,70 @@ export const generateCertificateHTML = (
 </html>`;
 };
 
+const preloadImageUrl = (url: string): Promise<void> =>
+  new Promise<void>((resolve) => {
+    if (!url || typeof Image === 'undefined') {
+      resolve();
+      return;
+    }
+    const img = new Image();
+    const timer = setTimeout(resolve, 4000);
+    const finish = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    img.onload = () => {
+      if (typeof img.decode === 'function') {
+        img.decode().then(finish).catch(finish);
+      } else {
+        finish();
+      }
+    };
+    img.onerror = finish;
+    img.src = url;
+  });
+
+const waitForDocumentImages = async (doc: Document, extraUrls: string[] = []): Promise<void> => {
+  const imgs = Array.from(doc.querySelectorAll('img'));
+  await Promise.all([
+    ...extraUrls.map((u) => preloadImageUrl(u)),
+    ...imgs.map(
+      (img) =>
+        new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 4000);
+          const finish = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          if (img.complete && img.naturalWidth > 0) {
+            if (typeof img.decode === 'function') {
+              img.decode().then(finish).catch(finish);
+            } else {
+              finish();
+            }
+            return;
+          }
+          img.onload = () => {
+            if (typeof img.decode === 'function') {
+              img.decode().then(finish).catch(finish);
+            } else {
+              finish();
+            }
+          };
+          img.onerror = finish;
+        })
+    )
+  ]);
+
+  if (doc.fonts && typeof doc.fonts.ready?.then === 'function') {
+    await Promise.race([doc.fonts.ready, new Promise<void>((r) => setTimeout(r, 1500))]);
+  }
+};
+
 /**
- * Exports a genuine, high-resolution, single-page A4 Landscape PDF using a dedicated pure-Hex
- * off-screen iframe (100% immune to Tailwind v4 oklch() parse errors in html2canvas!).
+ * Exports a genuine, high-resolution, single-page A4 Landscape (297mm x 210mm) PDF by capturing
+ * the isolated pure-Hex off-screen iframe directly with html2canvas + jsPDF (NEVER cloning back
+ * into the parent Tailwind v4 oklch() document.body as html2pdf.js does!).
  */
 export const exportCertificateToRealPdf = async (
   attendee: Registration,
@@ -405,6 +475,7 @@ export const exportCertificateToRealPdf = async (
     .replace(/[^a-z0-9]/g, '_');
   const filename = `certificado_sus_${cleanName}_${attendee.code}.pdf`;
   const activeDesign = getCertificateDesign(config);
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
 
   const iframe = document.createElement('iframe');
   iframe.style.position = 'fixed';
@@ -428,64 +499,70 @@ export const exportCertificateToRealPdf = async (
     doc.write(html);
     doc.close();
 
-    // Wait for every image (watercolor background plate, SUS logo, transparent PNG signatures) to decode
-    const imgs = Array.from(doc.querySelectorAll('img'));
-    await Promise.all(
-      imgs.map(
-        (img) =>
-          new Promise<void>((resolve) => {
-            if (img.complete && img.naturalWidth > 0) {
-              resolve();
-              return;
-            }
-            const timer = setTimeout(resolve, 4000);
-            img.onload = () => {
-              clearTimeout(timer);
-              resolve();
-            };
-            img.onerror = () => {
-              clearTimeout(timer);
-              resolve();
-            };
-          })
-      )
-    );
+    const isRapsWaves =
+      activeDesign.layoutTheme !== 'institutional_classic' &&
+      activeDesign.layoutTheme !== 'modern_clean';
+    const bgUrls = isRapsWaves
+      ? [`${origin}/assets/certificado-fundo-aquarela-carangola.jpg`]
+      : [];
+
+    await waitForDocumentImages(doc, bgUrls);
+
+    // Allow two animation frames inside the iframe so layout & decoded images settle completely
+    await new Promise<void>((resolve) => {
+      const win = iframe.contentWindow || window;
+      win.requestAnimationFrame(() => win.requestAnimationFrame(() => resolve()));
+    });
 
     const captureTarget = doc.getElementById('cert-sheet-capture');
     if (!captureTarget) {
       throw new Error('Elemento do certificado não encontrado para geração de PDF.');
     }
 
-    const html2pdfModule = await import('html2pdf.js');
-    const html2pdfLib = (html2pdfModule as any).default || html2pdfModule;
+    const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
+      import('html2canvas'),
+      import('jspdf')
+    ]);
 
-    await html2pdfLib()
-      .set({
-        margin: [0, 0, 0, 0],
-        filename,
-        image: { type: 'jpeg', quality: 0.99 },
-        html2canvas: {
-          scale: 3, // ~300 DPI real print quality (3366x2382 px for A4 landscape)
-          useCORS: true,
-          allowTaint: false,
-          logging: false,
-          backgroundColor: activeDesign.backgroundColor || '#faf7f1',
-          width: 1122,
-          height: 794,
-          windowWidth: 1122,
-          windowHeight: 794,
-          scrollX: 0,
-          scrollY: 0
-        },
-        jsPDF: {
-          unit: 'mm',
-          format: 'a4',
-          orientation: 'landscape'
-        },
-        pagebreak: { mode: ['avoid-all', 'css'] }
-      })
-      .from(captureTarget)
-      .save();
+    const canvas = await html2canvas(captureTarget, {
+      scale: 2.5, // ~240 DPI real print quality (2805x1985 px — crisp on A4 landscape & safe on iOS/Android)
+      useCORS: true,
+      allowTaint: false,
+      logging: false,
+      backgroundColor: activeDesign.backgroundColor || '#faf7f1',
+      width: 1122,
+      height: 794,
+      windowWidth: 1122,
+      windowHeight: 794,
+      x: 0,
+      y: 0,
+      scrollX: 0,
+      scrollY: 0
+    });
+
+    if (!canvas || canvas.width === 0 || canvas.height === 0) {
+      throw new Error('Falha ao renderizar o canvas do certificado A4 paisagem.');
+    }
+
+    const imgData = canvas.toDataURL('image/jpeg', 0.96);
+
+    // Strict single-page ISO A4 Landscape (297mm wide x 210mm tall, /MediaBox [0 0 841.89 595.28])
+    const pdf = new jsPDF({
+      orientation: 'landscape',
+      unit: 'mm',
+      format: 'a4',
+      compress: true
+    });
+
+    pdf.setProperties({
+      title: `Certificado Oficial - ${attendee.fullName}`,
+      subject: `${config.editionTitle} ${config.regionTitle} · Certificado A4 Paisagem (${config.certificateWorkload}h)`,
+      author: 'Prefeitura Municipal de Carangola · Secretaria Municipal de Saúde (SUS)',
+      creator: 'Portal Oficial do 1º Simpósio de Saúde Mental da Microrregião de Carangola'
+    });
+
+    pdf.addImage(imgData, 'JPEG', 0, 0, 297, 210, undefined, 'FAST');
+    pdf.save(filename);
 
     return filename;
   } finally {
@@ -505,8 +582,9 @@ export const openCertificatePrintWindow = (
     iframe.style.position = 'fixed';
     iframe.style.right = '0';
     iframe.style.bottom = '0';
-    iframe.style.width = '1px';
-    iframe.style.height = '1px';
+    iframe.style.width = '1122px';
+    iframe.style.height = '794px';
+    iframe.style.left = '-10000px';
     iframe.style.opacity = '0';
     iframe.style.pointerEvents = 'none';
     iframe.style.border = '0';
@@ -522,16 +600,20 @@ export const openCertificatePrintWindow = (
     doc.write(html);
     doc.close();
 
-    setTimeout(() => {
-      try {
-        iframe.contentWindow?.focus();
-        iframe.contentWindow?.print();
-      } finally {
+    waitForDocumentImages(doc)
+      .catch(() => {})
+      .finally(() => {
         setTimeout(() => {
-          if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-        }, 3000);
-      }
-    }, 500);
+          try {
+            iframe.contentWindow?.focus();
+            iframe.contentWindow?.print();
+          } finally {
+            setTimeout(() => {
+              if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+            }, 3000);
+          }
+        }, 150);
+      });
 
     return true;
   } catch (err) {
