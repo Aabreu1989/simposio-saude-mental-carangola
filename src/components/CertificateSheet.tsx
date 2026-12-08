@@ -432,7 +432,7 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
                     style={{
                       fontSize: '21.5px',
                       fontWeight: 900,
-                      lineHeight: 1.08,
+                      lineHeight: 1.15,
                       letterSpacing: '-0.02em',
                       color: primaryColor
                     }}
@@ -446,7 +446,7 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
                   <svg
                     viewBox="0 0 460 18"
                     preserveAspectRatio="none"
-                    style={{ width: '440px', height: '11px', display: 'block', marginTop: '3px' }}
+                    style={{ width: '440px', height: '11px', display: 'block', marginTop: '6px' }}
                     aria-hidden="true"
                   >
                     <path
@@ -462,7 +462,7 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
           {/* ---------------------------------------------------------------
               SECTION 2: MAIN CERTIFICATE DECLARATION & PARTICIPANT NAME
              --------------------------------------------------------------- */}
-          <div style={{ marginTop: '2px' }}>
+          <div style={{ marginTop: '4px' }}>
             {/* Centered Commanding CERTIFICADO Heading (clearly larger than participant name) */}
             <div
               style={{
@@ -470,7 +470,7 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: '14px',
-                marginBottom: '6px',
+                marginBottom: '8px',
                 textAlign: 'center'
               }}
             >
@@ -479,10 +479,10 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
                   margin: 0,
                   fontSize: '50px',
                   fontWeight: 900,
-                  letterSpacing: '0.15em',
+                  letterSpacing: '0.16em',
                   textTransform: 'uppercase',
                   color: primaryColor,
-                  lineHeight: 0.98
+                  lineHeight: 1.0
                 }}
               >
                 {design.mainTitle || 'CERTIFICADO'}
@@ -496,7 +496,7 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
                     fontWeight: 800,
                     letterSpacing: '0.07em',
                     textTransform: 'uppercase',
-                    padding: '4.5px 13px',
+                    padding: '4.5px 14px',
                     borderRadius: '999px'
                   }}
                 >
@@ -508,32 +508,40 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
             <div style={{ paddingRight: isRapsWaves ? '245px' : '0px' }}>
               <div
                 style={{
-                  fontSize: '12px',
+                  fontSize: '11.5px',
                   fontWeight: 800,
                   textTransform: 'uppercase',
-                  letterSpacing: '0.11em',
+                  letterSpacing: '0.13em',
                   color: secondaryColor,
-                  marginBottom: '3px'
+                  marginBottom: '4px'
                 }}
               >
                 {design.preNameText || 'Certificamos formalmente que'}
               </div>
 
-              {/* Participant Name Highlight (balanced & clearly subordinate to CERTIFICADO) */}
-              <div style={{ marginBottom: '8px' }}>
-                <div
-                  style={{
-                    display: 'inline-block',
-                    fontSize: attendee.fullName.length > 36 ? '21px' : '25px',
-                    fontWeight: 800,
-                    color: primaryColor,
-                    letterSpacing: '-0.01em',
-                    lineHeight: 1.12,
-                    paddingBottom: '3px',
-                    borderBottom: `3px solid ${accentColor}`
-                  }}
-                >
-                  {attendee.fullName.toUpperCase()}
+              {/* Participant Name Highlight + Dedicated Gradient Accent Bar BELOW */}
+              <div style={{ marginBottom: '11px' }}>
+                <div style={{ display: 'inline-block', maxWidth: '100%' }}>
+                  <div
+                    style={{
+                      fontSize: attendee.fullName.length > 36 ? '21px' : '25px',
+                      fontWeight: 900,
+                      color: primaryColor,
+                      letterSpacing: '0.01em',
+                      lineHeight: 1.2
+                    }}
+                  >
+                    {attendee.fullName.toUpperCase()}
+                  </div>
+                  <div
+                    style={{
+                      width: '100%',
+                      height: '3px',
+                      background: `linear-gradient(90deg, ${accentColor} 0%, ${secondaryColor} 100%)`,
+                      marginTop: '5px',
+                      borderRadius: '999px'
+                    }}
+                  />
                 </div>
               </div>
 
@@ -544,17 +552,18 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
                   flexWrap: 'wrap',
                   alignItems: 'center',
                   gap: '8px',
-                  marginBottom: '9px'
+                  marginBottom: '10px'
                 }}
               >
                 {hasValidCpf && (
                   <span
                     style={{
-                      backgroundColor: 'rgba(255, 255, 255, 0.92)',
-                      border: '1px solid #d8d1c4',
-                      borderRadius: '6px',
-                      padding: '3.5px 10px',
+                      backgroundColor: 'rgba(255, 255, 255, 0.94)',
+                      border: '1px solid rgba(8, 53, 67, 0.18)',
+                      borderRadius: '7px',
+                      padding: '4.5px 12px',
                       fontSize: '12px',
+                      lineHeight: 1.3,
                       color: '#1e293b'
                     }}
                   >
@@ -566,11 +575,12 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
                 )}
                 <span
                   style={{
-                    backgroundColor: 'rgba(255, 255, 255, 0.92)',
-                    border: '1px solid #d8d1c4',
-                    borderRadius: '6px',
-                    padding: '3.5px 10px',
+                    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+                    border: '1px solid rgba(8, 53, 67, 0.18)',
+                    borderRadius: '7px',
+                    padding: '4.5px 12px',
                     fontSize: '12px',
+                    lineHeight: 1.3,
                     color: '#1e293b'
                   }}
                 >
@@ -578,11 +588,12 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
                 </span>
                 <span
                   style={{
-                    backgroundColor: 'rgba(255, 255, 255, 0.92)',
-                    border: '1px solid #d8d1c4',
-                    borderRadius: '6px',
-                    padding: '3.5px 10px',
+                    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+                    border: '1px solid rgba(8, 53, 67, 0.18)',
+                    borderRadius: '7px',
+                    padding: '4.5px 12px',
                     fontSize: '12px',
+                    lineHeight: 1.3,
                     color: '#1e293b'
                   }}
                 >
@@ -594,7 +605,7 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
               <div
                 style={{
                   borderLeft: `4px solid ${secondaryColor}`,
-                  paddingLeft: '15px',
+                  padding: '2px 0 2px 16px',
                   marginBottom: design.footerQuote ? '2px' : '0px'
                 }}
               >
@@ -602,7 +613,7 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
                   style={{
                     margin: 0,
                     fontSize: '14.5px',
-                    lineHeight: 1.44,
+                    lineHeight: 1.46,
                     color: '#0f172a',
                     fontWeight: 500
                   }}
@@ -612,7 +623,7 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
                 {design.footerQuote && design.footerQuote.trim() !== '' && (
                   <p
                     style={{
-                      margin: '4px 0 0 0',
+                      margin: '5px 0 0 0',
                       fontSize: '12.5px',
                       fontStyle: 'italic',
                       fontWeight: 600,
@@ -627,54 +638,80 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
           </div>
 
           {/* ---------------------------------------------------------------
-              SECTION 3: EIXOS TEMÁTICOS (Centered cleanly on open canvas)
+              SECTION 3: EIXOS TEMÁTICOS (Refined Scientific Institutional Panel)
              --------------------------------------------------------------- */}
           {design.showThematicAxes && (
             <div
               style={{
                 width: '100%',
-                maxWidth: '880px',
+                maxWidth: '860px',
                 margin: '12px auto 0 auto'
               }}
             >
               <div
                 style={{
-                  position: 'relative',
-                  backgroundColor: 'rgba(255, 255, 255, 0.90)',
-                  border: '1px solid #d9d1c3',
-                  borderRadius: '14px',
-                  padding: '17px 22px 12px 22px'
+                  backgroundColor: 'rgba(255, 255, 255, 0.93)',
+                  border: '1.2px solid rgba(8, 53, 67, 0.16)',
+                  borderRadius: '12px',
+                  padding: '11px 22px 13px 22px'
                 }}
               >
                 <div
                   style={{
-                    position: 'absolute',
-                    top: '-11px',
-                    left: '50%',
-                    transform: 'translateX(-50%)',
-                    backgroundColor: '#084955',
-                    color: '#ffffff',
-                    fontSize: '11px',
-                    fontWeight: 800,
-                    letterSpacing: '0.07em',
-                    textTransform: 'uppercase',
-                    padding: '3px 16px',
-                    borderRadius: '999px',
-                    whiteSpace: 'nowrap'
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    marginBottom: '10px'
                   }}
                 >
-                  Eixos Temáticos
+                  <div
+                    style={{
+                      flex: 1,
+                      height: '1px',
+                      background: 'linear-gradient(90deg, transparent 0%, rgba(14, 123, 134, 0.38) 100%)'
+                    }}
+                  />
+                  <div
+                    style={{
+                      padding: '0 14px',
+                      fontSize: '10.5px',
+                      fontWeight: 800,
+                      letterSpacing: '0.16em',
+                      textTransform: 'uppercase',
+                      color: primaryColor,
+                      lineHeight: 1.2,
+                      whiteSpace: 'nowrap'
+                    }}
+                  >
+                    Eixos Temáticos do Simpósio
+                  </div>
+                  <div
+                    style={{
+                      flex: 1,
+                      height: '1px',
+                      background: 'linear-gradient(90deg, rgba(14, 123, 134, 0.38) 0%, transparent 100%)'
+                    }}
+                  />
                 </div>
                 <div
                   style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(3, 1fr)',
-                    gap: '16px',
-                    alignItems: 'center'
+                    display: 'flex',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between'
                   }}
                 >
                   {/* Eixo 1 */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '9px' }}>
+                  <div
+                    style={{
+                      flex: '1 1 33.33%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '2px 10px',
+                      borderRight: '1px solid rgba(8, 53, 67, 0.12)'
+                    }}
+                  >
                     <div
                       style={{
                         width: '34px',
@@ -685,7 +722,8 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        flexShrink: 0
+                        flexShrink: 0,
+                        marginRight: '10px'
                       }}
                     >
                       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#084955" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
@@ -695,18 +733,27 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
                         <path d="M12 7v4M6 16v-3a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3" />
                       </svg>
                     </div>
-                    <div style={{ borderLeft: '1.5px solid #cbd5e1', paddingLeft: '9px', lineHeight: 1.2 }}>
-                      <div style={{ fontSize: '10px', fontWeight: 800, color: secondaryColor, textTransform: 'uppercase' }}>
+                    <div style={{ textAlign: 'left', lineHeight: 1.25 }}>
+                      <div style={{ fontSize: '9.5px', fontWeight: 800, letterSpacing: '0.08em', color: secondaryColor, textTransform: 'uppercase' }}>
                         Eixo 1
                       </div>
-                      <div style={{ fontSize: '12.5px', fontWeight: 800, color: primaryColor }}>
+                      <div style={{ fontSize: '12.5px', fontWeight: 800, color: primaryColor, marginTop: '1px' }}>
                         Fluxograma da RAPS
                       </div>
                     </div>
                   </div>
 
                   {/* Eixo 2 */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '9px' }}>
+                  <div
+                    style={{
+                      flex: '1 1 33.33%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '2px 10px',
+                      borderRight: '1px solid rgba(8, 53, 67, 0.12)'
+                    }}
+                  >
                     <div
                       style={{
                         width: '34px',
@@ -717,25 +764,34 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        flexShrink: 0
+                        flexShrink: 0,
+                        marginRight: '10px'
                       }}
                     >
                       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#b45309" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
                         <path d="M3 21h18M5 21V7l7-4 7 4v14M12 9v6M9 12h6" />
                       </svg>
                     </div>
-                    <div style={{ borderLeft: '1.5px solid #cbd5e1', paddingLeft: '9px', lineHeight: 1.2 }}>
-                      <div style={{ fontSize: '10px', fontWeight: 800, color: accentColor, textTransform: 'uppercase' }}>
+                    <div style={{ textAlign: 'left', lineHeight: 1.25 }}>
+                      <div style={{ fontSize: '9.5px', fontWeight: 800, letterSpacing: '0.08em', color: accentColor, textTransform: 'uppercase' }}>
                         Eixo 2
                       </div>
-                      <div style={{ fontSize: '12.5px', fontWeight: 800, color: primaryColor }}>
+                      <div style={{ fontSize: '12.5px', fontWeight: 800, color: primaryColor, marginTop: '1px' }}>
                         Hospital Geral &amp; Leitos
                       </div>
                     </div>
                   </div>
 
                   {/* Eixo 3 */}
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '9px' }}>
+                  <div
+                    style={{
+                      flex: '1 1 33.33%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      padding: '2px 10px'
+                    }}
+                  >
                     <div
                       style={{
                         width: '34px',
@@ -746,18 +802,19 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        flexShrink: 0
+                        flexShrink: 0,
+                        marginRight: '10px'
                       }}
                     >
                       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#4c3575" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
                         <path d="M12 3v18M5 7h14M6 7l-2.5 6a3 3 0 0 0 5 0L6 7zM18 7l-2.5 6a3 3 0 0 0 5 0L18 7zM8 21h8" />
                       </svg>
                     </div>
-                    <div style={{ borderLeft: '1.5px solid #cbd5e1', paddingLeft: '9px', lineHeight: 1.2 }}>
-                      <div style={{ fontSize: '10px', fontWeight: 800, color: '#5a3e85', textTransform: 'uppercase' }}>
+                    <div style={{ textAlign: 'left', lineHeight: 1.25 }}>
+                      <div style={{ fontSize: '9.5px', fontWeight: 800, letterSpacing: '0.08em', color: '#5a3e85', textTransform: 'uppercase' }}>
                         Eixo 3
                       </div>
-                      <div style={{ fontSize: '12.5px', fontWeight: 800, color: primaryColor }}>
+                      <div style={{ fontSize: '12.5px', fontWeight: 800, color: primaryColor, marginTop: '1px' }}>
                         Judicialização &amp; Liberdade
                       </div>
                     </div>
@@ -768,8 +825,7 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
           )}
 
           {/* ---------------------------------------------------------------
-              SECTION 4: THREE OFFICIAL SIGNATURES (Lower, large & legible, clear of bottom artwork)
-              Clean empty signature zone above each line for transparent handwritten signatures
+              SECTION 4: THREE OFFICIAL SIGNATURES (Seated cleanly on lines)
              --------------------------------------------------------------- */}
           <div
             style={{
@@ -779,7 +835,7 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
               gap: '18px',
               width: '100%',
               maxWidth: isRapsWaves ? '775px' : '100%',
-              marginTop: '20px'
+              marginTop: '16px'
             }}
           >
             {[
@@ -787,10 +843,10 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
               { name: sig2Name, role: sig2Role, org: sig2Org, img: sig2Img },
               { name: sig3Name, role: sig3Role, org: sig3Org, img: sig3Img }
             ].map((signer, idx) => (
-              <div key={idx} style={{ flex: '1 1 33.33%', minWidth: 0, textAlign: 'center' }}>
+              <div key={idx} style={{ flex: '1 1 33.33%', minWidth: 0, textAlign: 'center', padding: '0 4px' }}>
                 <div
                   style={{
-                    height: '58px',
+                    height: '56px',
                     display: 'flex',
                     alignItems: 'flex-end',
                     justifyContent: 'center',
@@ -804,15 +860,15 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
                       src={signer.img}
                       alt={`Assinatura de ${signer.name}`}
                       style={{
-                        maxHeight: signer.img.includes('assinatura-camila-lima') ? '64px' : '58px',
-                        maxWidth: '215px',
+                        maxHeight: signer.img.includes('assinatura-camila-lima') ? '60px' : '56px',
+                        maxWidth: '210px',
                         objectFit: 'contain',
                         display: 'block',
                         mixBlendMode: 'multiply',
                         marginBottom: signer.img.includes('assinatura-gisella-consensa')
-                          ? '-13px'
+                          ? '-9px'
                           : signer.img.includes('assinatura-camila-lima')
-                            ? '-20px'
+                            ? '-13px'
                             : '-1px'
                       }}
                     />
@@ -821,22 +877,22 @@ export const CertificateSheet: React.FC<CertificateSheetProps> = ({
                 <div
                   style={{
                     width: '100%',
-                    maxWidth: '235px',
-                    height: '1.8px',
+                    maxWidth: '232px',
+                    height: '1.6px',
                     backgroundColor: primaryColor,
-                    margin: '0 auto 6px auto',
+                    margin: '0 auto 7px auto',
                     opacity: 0.85,
                     position: 'relative',
                     zIndex: 1
                   }}
                 />
-                <div style={{ fontSize: '13px', fontWeight: 800, color: primaryColor, lineHeight: 1.2 }}>
+                <div style={{ fontSize: '13px', fontWeight: 800, color: primaryColor, lineHeight: 1.22 }}>
                   {signer.name}
                 </div>
-                <div style={{ fontSize: '11px', fontWeight: 700, color: secondaryColor, lineHeight: 1.22, marginTop: '2px' }}>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: secondaryColor, lineHeight: 1.24, marginTop: '2px' }}>
                   {signer.role}
                 </div>
-                <div style={{ fontSize: '9.8px', fontWeight: 600, color: '#334155', lineHeight: 1.2, marginTop: '1.5px' }}>
+                <div style={{ fontSize: '9.8px', fontWeight: 600, color: '#334155', lineHeight: 1.22, marginTop: '1.5px' }}>
                   {signer.org}
                 </div>
               </div>

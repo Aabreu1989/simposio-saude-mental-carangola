@@ -5973,6 +5973,8 @@ async function runTests() {
         certPdfSrc.includes("import('jspdf')") &&
         certPdfSrc.includes("pdf.addImage(imgData, 'JPEG', 0, 0, 297, 210") &&
         !embedCertHtml.includes('display:grid') &&
+        !embedCertHtml.includes('border-bottom:3px solid') &&
+        embedCertHtml.includes('Eixos Temáticos do Simpósio') &&
         embedCertHtml.includes('background-size:cover') &&
         probePdf.getNumberOfPages() === 1 &&
         probeW > 296 &&

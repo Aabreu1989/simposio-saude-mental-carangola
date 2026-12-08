@@ -279,11 +279,11 @@ export const generateCertificateHTML = (
             </div>
 
             <div>
-              <div style="font-size:21.5px;font-weight:900;line-height:1.08;letter-spacing:-0.02em;color:${primaryColor};">
+              <div style="font-size:21.5px;font-weight:900;line-height:1.15;letter-spacing:-0.02em;color:${primaryColor};">
                 <span>${escapeHtml(config.editionTitle || '1º Simpósio de Saúde Mental')}</span>
                 <span style="color:${secondaryColor};font-weight:800;"> ${escapeHtml(config.regionTitle || 'da Microrregião de Carangola')}</span>
               </div>
-              <svg viewBox="0 0 460 18" preserveAspectRatio="none" style="width:440px;height:11px;display:block;margin-top:3px;">
+              <svg viewBox="0 0 460 18" preserveAspectRatio="none" style="width:440px;height:11px;display:block;margin-top:6px;">
                 <path d="M2,13 C125,3 295,12 456,2 C335,17 155,14 2,13 Z" fill="${accentColor}" />
               </svg>
             </div>
@@ -292,79 +292,87 @@ export const generateCertificateHTML = (
       </div>
 
       <!-- 2. Diploma Declaration -->
-      <div style="margin-top:2px;">
-        <div style="display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:6px;text-align:center;">
-          <h1 style="margin:0;font-size:50px;font-weight:900;letter-spacing:0.15em;text-transform:uppercase;color:${primaryColor};line-height:0.98;">${escapeHtml(design.mainTitle || 'CERTIFICADO')}</h1>
-          ${visibleBadgeLabel !== '' ? `<span style="background-color:#084955;color:#ffffff;font-size:10.5px;font-weight:800;letter-spacing:0.07em;text-transform:uppercase;padding:4.5px 13px;border-radius:999px;">${escapeHtml(visibleBadgeLabel)}</span>` : ''}
+      <div style="margin-top:4px;">
+        <div style="display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:8px;text-align:center;">
+          <h1 style="margin:0;font-size:50px;font-weight:900;letter-spacing:0.16em;text-transform:uppercase;color:${primaryColor};line-height:1.0;">${escapeHtml(design.mainTitle || 'CERTIFICADO')}</h1>
+          ${visibleBadgeLabel !== '' ? `<span style="display:inline-block;background-color:#084955;color:#ffffff;font-size:10.5px;font-weight:800;letter-spacing:0.07em;text-transform:uppercase;padding:${embedMode ? '2px 14px 7px 14px' : '4.5px 14px'};border-radius:999px;">${escapeHtml(visibleBadgeLabel)}</span>` : ''}
         </div>
 
         <div style="padding-right:${isRapsWaves ? '245px' : '0px'};">
-          <div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.11em;color:${secondaryColor};margin-bottom:3px;">
+          <div style="font-size:11.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.13em;color:${secondaryColor};margin-bottom:4px;">
             ${escapeHtml(design.preNameText || 'Certificamos formalmente que')}
           </div>
 
-          <div style="margin-bottom:8px;">
-            <div style="display:inline-block;font-size:${nameFontSize};font-weight:800;color:${primaryColor};letter-spacing:-0.01em;line-height:1.12;padding-bottom:3px;border-bottom:3px solid ${accentColor};">
-              ${escapeHtml(attendee.fullName.toUpperCase())}
+          <!-- Participant Name + Dedicated Accent Bar BELOW (never overlapping letters) -->
+          <div style="margin-bottom:11px;">
+            <div style="display:inline-block;max-width:100%;">
+              <div style="font-size:${nameFontSize};font-weight:900;color:${primaryColor};letter-spacing:0.01em;line-height:1.2;">
+                ${escapeHtml(attendee.fullName.toUpperCase())}
+              </div>
+              <div style="width:100%;height:3px;background:linear-gradient(90deg, ${accentColor} 0%, ${secondaryColor} 100%);margin-top:${embedMode ? '9px' : '5px'};border-radius:999px;"></div>
             </div>
           </div>
 
-          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:9px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
             ${
               hasValidCpf
-                ? `<span style="background-color:rgba(255,255,255,0.92);border:1px solid #d8d1c4;border-radius:6px;padding:3.5px 10px;font-size:12px;color:#1e293b;">
+                ? `<span style="display:inline-block;background-color:rgba(255,255,255,0.94);border:1px solid rgba(8,53,67,0.18);border-radius:7px;padding:${embedMode ? '2px 12px 7px 12px' : '4.5px 12px'};font-size:12px;line-height:1.3;color:#1e293b;margin-right:8px;margin-bottom:4px;">
               CPF: <strong style="color:${primaryColor};font-family:'Courier New',Courier,monospace;">${escapeHtml(formattedCpf)}</strong>
             </span>`
                 : ''
             }
-            <span style="background-color:rgba(255,255,255,0.92);border:1px solid #d8d1c4;border-radius:6px;padding:3.5px 10px;font-size:12px;color:#1e293b;">
+            <span style="display:inline-block;background-color:rgba(255,255,255,0.94);border:1px solid rgba(8,53,67,0.18);border-radius:7px;padding:${embedMode ? '2px 12px 7px 12px' : '4.5px 12px'};font-size:12px;line-height:1.3;color:#1e293b;margin-right:8px;margin-bottom:4px;">
               Profissão: <strong style="color:${primaryColor};">${escapeHtml(attendee.professionalRole)}</strong>
             </span>
-            <span style="background-color:rgba(255,255,255,0.92);border:1px solid #d8d1c4;border-radius:6px;padding:3.5px 10px;font-size:12px;color:#1e293b;">
+            <span style="display:inline-block;background-color:rgba(255,255,255,0.94);border:1px solid rgba(8,53,67,0.18);border-radius:7px;padding:${embedMode ? '2px 12px 7px 12px' : '4.5px 12px'};font-size:12px;line-height:1.3;color:#1e293b;margin-bottom:4px;">
               Município: <strong style="color:${primaryColor};">${escapeHtml(attendee.city)} - MG</strong>
             </span>
           </div>
 
-          <div style="border-left:4px solid ${secondaryColor};padding-left:15px;">
-            <p style="margin:0;font-size:14.5px;line-height:1.44;color:#0f172a;font-weight:500;">${escapeHtml(bodyText)}</p>
-            ${design.footerQuote && design.footerQuote.trim() !== '' ? `<p style="margin:4px 0 0 0;font-size:12.5px;font-style:italic;font-weight:600;color:${secondaryColor};">“${escapeHtml(design.footerQuote)}”</p>` : ''}
+          <div style="border-left:4px solid ${secondaryColor};padding:2px 0 2px 16px;">
+            <p style="margin:0;font-size:14.5px;line-height:1.46;color:#0f172a;font-weight:500;">${escapeHtml(bodyText)}</p>
+            ${design.footerQuote && design.footerQuote.trim() !== '' ? `<p style="margin:5px 0 0 0;font-size:12.5px;font-style:italic;font-weight:600;color:${secondaryColor};">“${escapeHtml(design.footerQuote)}”</p>` : ''}
           </div>
         </div>
       </div>
 
-      <!-- 3. Eixos Temáticos (Centered cleanly on open canvas — Flex layout 100% compatible with html2canvas) -->
+      <!-- 3. Eixos Temáticos (Refined Scientific Institutional Panel — 100% crisp in PDF & Print) -->
       ${design.showThematicAxes ? `
-        <div style="width:100%;max-width:880px;margin:12px auto 0 auto;">
-          <div style="position:relative;background-color:rgba(255,255,255,0.92);border:1px solid #d9d1c3;border-radius:14px;padding:18px 20px 12px 20px;">
-            <div style="position:absolute;top:-11px;left:0;right:0;text-align:center;">
-              <span style="display:inline-block;background-color:#084955;color:#ffffff;font-size:11px;font-weight:800;letter-spacing:0.07em;text-transform:uppercase;padding:3px 16px;border-radius:999px;white-space:nowrap;">Eixos Temáticos</span>
+        <div style="width:100%;max-width:860px;margin:12px auto 0 auto;">
+          <div style="background-color:rgba(255,255,255,0.93);border:1.2px solid rgba(8,53,67,0.16);border-radius:12px;padding:11px 22px 13px 22px;">
+            <div style="display:flex;align-items:center;justify-content:center;margin-bottom:10px;">
+              <div style="flex:1;height:1px;background:linear-gradient(90deg, transparent 0%, rgba(14,123,134,0.38) 100%);"></div>
+              <div style="padding:0 14px;font-size:10.5px;font-weight:800;letter-spacing:0.16em;text-transform:uppercase;color:${primaryColor};line-height:1.2;white-space:nowrap;">
+                Eixos Temáticos do Simpósio
+              </div>
+              <div style="flex:1;height:1px;background:linear-gradient(90deg, rgba(14,123,134,0.38) 0%, transparent 100%);"></div>
             </div>
             <div style="display:flex;flex-direction:row;align-items:center;justify-content:space-between;">
-              <div style="flex:1 1 33.33%;display:flex;align-items:center;justify-content:center;padding:0 6px;">
-                <div style="width:34px;height:34px;border-radius:50%;background-color:#e2f3f4;border:1px solid #b5e1e4;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-right:9px;">
+              <div style="flex:1 1 33.33%;display:flex;align-items:center;justify-content:center;padding:2px 10px;border-right:1px solid rgba(8,53,67,0.12);">
+                <div style="width:34px;height:34px;border-radius:50%;background-color:#e2f3f4;border:1px solid #b5e1e4;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-right:10px;">
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#084955" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="4" rx="1"/><rect x="3" y="16" width="6" height="4" rx="1"/><rect x="15" y="16" width="6" height="4" rx="1"/><path d="M12 7v4M6 16v-3a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v3"/></svg>
                 </div>
-                <div style="border-left:1.5px solid #cbd5e1;padding-left:9px;line-height:1.2;">
-                  <div style="font-size:10px;font-weight:800;color:${secondaryColor};text-transform:uppercase;">Eixo 1</div>
-                  <div style="font-size:12.5px;font-weight:800;color:${primaryColor};">Fluxograma da RAPS</div>
+                <div style="text-align:left;line-height:1.25;">
+                  <div style="font-size:9.5px;font-weight:800;letter-spacing:0.08em;color:${secondaryColor};text-transform:uppercase;">Eixo 1</div>
+                  <div style="font-size:12.5px;font-weight:800;color:${primaryColor};margin-top:1px;">Fluxograma da RAPS</div>
                 </div>
               </div>
-              <div style="flex:1 1 33.33%;display:flex;align-items:center;justify-content:center;padding:0 6px;">
-                <div style="width:34px;height:34px;border-radius:50%;background-color:#fdebd9;border:1px solid #f7cfa6;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-right:9px;">
+              <div style="flex:1 1 33.33%;display:flex;align-items:center;justify-content:center;padding:2px 10px;border-right:1px solid rgba(8,53,67,0.12);">
+                <div style="width:34px;height:34px;border-radius:50%;background-color:#fdebd9;border:1px solid #f7cfa6;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-right:10px;">
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#b45309" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21h18M5 21V7l7-4 7 4v14M12 9v6M9 12h6"/></svg>
                 </div>
-                <div style="border-left:1.5px solid #cbd5e1;padding-left:9px;line-height:1.2;">
-                  <div style="font-size:10px;font-weight:800;color:${accentColor};text-transform:uppercase;">Eixo 2</div>
-                  <div style="font-size:12.5px;font-weight:800;color:${primaryColor};">Hospital Geral &amp; Leitos</div>
+                <div style="text-align:left;line-height:1.25;">
+                  <div style="font-size:9.5px;font-weight:800;letter-spacing:0.08em;color:${accentColor};text-transform:uppercase;">Eixo 2</div>
+                  <div style="font-size:12.5px;font-weight:800;color:${primaryColor};margin-top:1px;">Hospital Geral &amp; Leitos</div>
                 </div>
               </div>
-              <div style="flex:1 1 33.33%;display:flex;align-items:center;justify-content:center;padding:0 6px;">
-                <div style="width:34px;height:34px;border-radius:50%;background-color:#ede8f5;border:1px solid #d5c8eb;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-right:9px;">
+              <div style="flex:1 1 33.33%;display:flex;align-items:center;justify-content:center;padding:2px 10px;">
+                <div style="width:34px;height:34px;border-radius:50%;background-color:#ede8f5;border:1px solid #d5c8eb;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-right:10px;">
                   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#4c3575" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 7h14M6 7l-2.5 6a3 3 0 0 0 5 0L6 7zM18 7l-2.5 6a3 3 0 0 0 5 0L18 7zM8 21h8"/></svg>
                 </div>
-                <div style="border-left:1.5px solid #cbd5e1;padding-left:9px;line-height:1.2;">
-                  <div style="font-size:10px;font-weight:800;color:#5a3e85;text-transform:uppercase;">Eixo 3</div>
-                  <div style="font-size:12.5px;font-weight:800;color:${primaryColor};">Judicialização &amp; Liberdade</div>
+                <div style="text-align:left;line-height:1.25;">
+                  <div style="font-size:9.5px;font-weight:800;letter-spacing:0.08em;color:#5a3e85;text-transform:uppercase;">Eixo 3</div>
+                  <div style="font-size:12.5px;font-weight:800;color:${primaryColor};margin-top:1px;">Judicialização &amp; Liberdade</div>
                 </div>
               </div>
             </div>
@@ -372,23 +380,23 @@ export const generateCertificateHTML = (
         </div>
       ` : ''}
 
-      <!-- 4. Three Official Signatures (Lower, large & legible, clear of bottom artwork) -->
-      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:18px;width:100%;max-width:${isRapsWaves ? '775px' : '100%'};margin-top:20px;">
+      <!-- 4. Three Official Signatures (Seated cleanly on lines without colliding with printed names) -->
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:18px;width:100%;max-width:${isRapsWaves ? '775px' : '100%'};margin-top:16px;">
         ${signers
           .map(
             (signer, idx) => `
-          <div style="flex:1 1 33.33%;min-width:0;text-align:center;">
-            <div style="height:58px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:0px;position:relative;z-index:2;">
+          <div style="flex:1 1 33.33%;min-width:0;text-align:center;padding:0 4px;">
+            <div style="height:56px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:0px;position:relative;z-index:2;">
               ${
                 signer.src
-                  ? `<img src="${escapeHtml(signer.src)}" alt="Assinatura ${idx + 1}" style="width:auto;height:auto;max-height:${signer.src.includes('assinatura-camila-lima') ? '64px' : '58px'};max-width:215px;display:block;${embedMode ? '' : 'mix-blend-mode:multiply;'}margin-bottom:${signer.src.includes('assinatura-gisella-consensa') ? '-13px' : signer.src.includes('assinatura-camila-lima') ? '-20px' : '-1px'};" />`
+                  ? `<img src="${escapeHtml(signer.src)}" alt="Assinatura ${idx + 1}" style="width:auto;height:auto;max-height:${signer.src.includes('assinatura-camila-lima') ? '60px' : '56px'};max-width:210px;display:block;${embedMode ? '' : 'mix-blend-mode:multiply;'}margin-bottom:${signer.src.includes('assinatura-gisella-consensa') ? '-9px' : signer.src.includes('assinatura-camila-lima') ? '-13px' : '-1px'};" />`
                   : ''
               }
             </div>
-            <div style="width:100%;max-width:235px;height:1.8px;background-color:${primaryColor};margin:0 auto 6px auto;opacity:0.85;position:relative;z-index:1;"></div>
-            <div style="font-size:13px;font-weight:800;color:${primaryColor};line-height:1.2;">${escapeHtml(signer.name)}</div>
-            <div style="font-size:11px;font-weight:700;color:${secondaryColor};line-height:1.22;margin-top:2px;">${escapeHtml(signer.role)}</div>
-            <div style="font-size:9.8px;font-weight:600;color:#334155;line-height:1.2;margin-top:1.5px;">${escapeHtml(signer.org)}</div>
+            <div style="width:100%;max-width:232px;height:1.6px;background-color:${primaryColor};margin:0 auto 7px auto;opacity:0.85;position:relative;z-index:1;"></div>
+            <div style="font-size:13px;font-weight:800;color:${primaryColor};line-height:1.22;">${escapeHtml(signer.name)}</div>
+            <div style="font-size:11px;font-weight:700;color:${secondaryColor};line-height:1.24;margin-top:2px;">${escapeHtml(signer.role)}</div>
+            <div style="font-size:9.8px;font-weight:600;color:#334155;line-height:1.22;margin-top:1.5px;">${escapeHtml(signer.org)}</div>
           </div>`
           )
           .join('')}
